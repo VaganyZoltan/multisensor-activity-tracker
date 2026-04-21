@@ -1,5 +1,5 @@
 /*
-* Blinking LEDs sample using interrupts and timers.
+ * Blinking LEDs sample using interrupts and timers.
  */
 
 #include <zephyr/logging/log.h>
