@@ -30,7 +30,7 @@ static void led_off(void)
 
 static struct bm_timer blink_timer;
 
-static void blink_timeout_handler(void *context)
+static void blink_timeout_handler(void)
 {
 	static bool led_state = false;
     led_state = !led_state;
