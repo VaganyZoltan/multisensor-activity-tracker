@@ -70,7 +70,7 @@ int main(void)
 	while (true) {
 		while (LOG_PROCESS()) {
 		}
-
+		
 		__WFE();
 		__SEV();
 		__WFE();
