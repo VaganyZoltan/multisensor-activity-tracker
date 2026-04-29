@@ -32,7 +32,7 @@ static void button_handler(uint8_t pin, uint8_t action)
 
 	switch (pin) //todo: #define
 	{
-	case 45:
+	case 45: //todo: use define
 		lednum=0;
 		break;
 	case 41:
