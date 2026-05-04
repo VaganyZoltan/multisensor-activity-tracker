@@ -13,6 +13,8 @@
 #include <board-config.h>
 #include <hal/nrf_gpio.h>
 
+#include <bm/bluetooth/ble_adv_data.h>
+
 #define btn_0 45
 #define btn_1 41
 #define btn_2 40
@@ -87,54 +89,37 @@ static void on_conn_params_evt(const struct ble_conn_params_evt *evt)
 		.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG,
 		.evt_handler = ble_adv_evt_handler,
 		.adv_data = {
-			.name_type = BLE_ADV_DATA_NO_NAME,
+			.name_type = BLE_ADV_DATA_FULL_NAME,
 			.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
 			.manufacturer_data = & manuf_data
 		},
 
 	};
 
-static uint8_t m_custom_data_buffer[24];
+// Update adv data
 
-void update_advertising_data(uint8_t *new_data, uint8_t len)
+static void advdata_update(uint8_t* array, uint8_t len)
 {
-    // 1. Megállítjuk a hirdetést (opcionális, de ajánlott)
-	uint32_t nrf_err = sd_ble_gap_adv_stop(ble_adv.adv_handle);
+    uint32_t err_code;
 
-	if (nrf_err == NRF_SUCCESS) {
-		LOG_INF("Advertising stopped successfully");
-	} else {
-		LOG_ERR("Failed to stop advertising, error: 0x%x", nrf_err);
-	}
+    // 1. Gyártói adatok frissítése a tömbben    
+    manuf_data.data        = array;
+    manuf_data.len         = len;
 
-	// B. Másoljuk az adatot a FIX pufferbe (nem csak a pointert!)
-    if (len > sizeof(m_custom_data_buffer)) len = sizeof(m_custom_data_buffer);
-    memcpy(m_custom_data_buffer, new_data, len);
+	struct ble_adv_data new = {
+		.manufacturer_data = &manuf_data
+	};
 
-    // C. Frissítsük a konfigurációs struktúrát
-    // Feltételezve, hogy a manuf_data struktúra globálisan elérhető
-    ble_adv_cfg.adv_data.manufacturer_data->data = m_custom_data_buffer;
-    ble_adv_cfg.adv_data.manufacturer_data->len  = len;
+    // 2. Az advertising struktúra összeállítása (név + adatok
 
-    // D. EZ A KULCS: Szólunk a stacknek, hogy változott az adat
-    // Ez a függvény újrakódolja a csomagot és beküldi a rádiónak
-    nrf_err = ble_adv_init(&ble_adv, &ble_adv_cfg);
-    if (nrf_err != NRF_SUCCESS) {
-        LOG_ERR("Adat frissítése sikertelen: 0x%x", nrf_err);
-        return; 
-    }
+	err_code = ble_adv_data_update (& ble_adv, & new, & new);
 
-    // E. Újraindítás
-    nrf_err = ble_adv_start(&ble_adv, BLE_ADV_MODE_FAST);
-    if (nrf_err != NRF_SUCCESS) {
-        LOG_ERR("Újraindítás sikertelen: 0x%x", nrf_err);
-    }
 }
 
 static void button_handler(uint8_t pin, uint8_t action)
 {
 	int lednum;
-	static bool leds[4] = {false, false, false, false};
+	static uint8_t leds[4] = {0, 0, 0, 0};
 
 	if(action)
 	{	
@@ -163,8 +148,7 @@ static void button_handler(uint8_t pin, uint8_t action)
 		led_handler(leds);
 		LOG_INF("LED: %d, is: %d", lednum, leds[lednum]);
 
-		static uint8_t data[] = {'c'};
-		update_advertising_data(data, sizeof(data));
+		advdata_update(leds, sizeof(leds));
 	}
 }
 
