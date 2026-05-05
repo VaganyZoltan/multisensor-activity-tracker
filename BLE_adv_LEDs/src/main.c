@@ -53,9 +53,19 @@ static void led_handler(uint8_t* ledstate)
 
 static void ble_adv_evt_handler(struct ble_adv *adv, const struct ble_adv_evt *adv_evt)
 {
+	uint32_t nrf_err;
+
 	switch (adv_evt->evt_type) {
 	case BLE_ADV_EVT_ERROR:
 		LOG_ERR("Advertising error %d", adv_evt->error.reason);
+		break;
+	// Restart if idle
+	case BLE_ADV_EVT_IDLE:
+		nrf_err = ble_adv_start(&ble_adv, BLE_ADV_MODE_FAST);
+		if (nrf_err) {
+			LOG_ERR("Failed to start advertising, nrf_error %#x", nrf_err);
+		}
+		LOG_INF("Advertising restarted as %s", CONFIG_BLE_ADV_NAME);
 		break;
 	default:
 		break;
@@ -93,6 +103,7 @@ static void advdata_update(uint8_t* array, uint8_t len)
 	manuf_data.len = len;
 
 	const struct ble_adv_data new_data = {
+		.name_type = BLE_ADV_DATA_FULL_NAME,
 		.manufacturer_data = & manuf_data
 	};
 
@@ -151,7 +162,7 @@ int main(void)
 	int err;
 	uint32_t nrf_err;
 
-	LOG_INF("Button LED toggle sample started");
+	LOG_INF("Advertisement data sample started");
 
 	led_init();
 
@@ -203,8 +214,8 @@ int main(void)
 	if (err) {
 		LOG_ERR("Failed to enable buttons, err: %d", err);
 	}
-
-	LOG_INF("Buttons initialized, press any button to toggle the matching LED");
+	else
+		LOG_INF("Buttons initialized, press any button to toggle the matching LED");
 
 	LOG_INF("App Started");
 
@@ -212,15 +223,15 @@ int main(void)
 	if (err) {
 		LOG_ERR("Failed to enable SoftDevice, err %d", err);
 	}
-
-	LOG_INF("SoftDevice enabled");
+	else
+		LOG_INF("SoftDevice enabled");
 
 	err = nrf_sdh_ble_enable(CONFIG_NRF_SDH_BLE_CONN_TAG);
 	if (err) {
 		LOG_ERR("Failed to enable BLE, err %d", err);
 	}
-
-	LOG_INF("Bluetooth enabled");
+	else
+		LOG_INF("Bluetooth enabled");
 
 	nrf_err = ble_conn_params_evt_handler_set(on_conn_params_evt);
 	if (nrf_err) {
@@ -236,8 +247,8 @@ int main(void)
 	if (nrf_err) {
 		LOG_ERR("Failed to start advertising, nrf_error %#x", nrf_err);
 	}
-
-	LOG_INF("Advertising as %s", CONFIG_BLE_ADV_NAME);
+	else
+		LOG_INF("Advertising as %s", CONFIG_BLE_ADV_NAME);
 
 	while (true) {
 		while (LOG_PROCESS()) {
