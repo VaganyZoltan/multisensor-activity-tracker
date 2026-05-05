@@ -13,12 +13,20 @@
 #include <board-config.h>
 #include <hal/nrf_gpio.h>
 
-#include <bm/bluetooth/ble_adv_data.h>
-
 #define btn_0 45
 #define btn_1 41
 #define btn_2 40
 #define btn_3 4
+
+// Default custom user data
+static uint8_t my_custom_data[] = { 'H', 'e', 'l', 'o' }; // 4 byte example data
+
+// User data embedded in manufacturer data field (dynamic)
+static struct ble_adv_data_manufacturer manuf_data = {
+	.company_identifier = 0x0059, // Nordic Semiconductor ID
+	.data = my_custom_data,
+	.len  = sizeof(my_custom_data)
+};
 
 LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_RADIO_NOTIFICATION_LOG_LEVEL);
 
@@ -33,7 +41,7 @@ static void led_init(void)
 	nrf_gpio_cfg_output(BOARD_PIN_LED_3);
 }
 
-static void led_handler(bool* ledstate)
+static void led_handler(uint8_t* ledstate)
 {
 	static const uint32_t leds[] = {BOARD_PIN_LED_0, BOARD_PIN_LED_1, BOARD_PIN_LED_2, BOARD_PIN_LED_3};
 
@@ -75,44 +83,28 @@ static void on_conn_params_evt(const struct ble_conn_params_evt *evt)
 	}
 }
 
-	// 1. Definiáljuk a saját adatunkat
-	static uint8_t my_custom_data[] = { 'H', 'a', 'l', 'o' }; // 4 bájtos példa adat
-
-	// 2. Létrehozzuk a gyártói adat struktúrát
-	static struct ble_adv_data_manufacturer manuf_data = {
-		.company_identifier = 0x0059, // Nordic Semiconductor ID
-		.data = my_custom_data,
-		.len    = sizeof(my_custom_data)
-	};
-
-	static struct ble_adv_config ble_adv_cfg = {
-		.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG,
-		.evt_handler = ble_adv_evt_handler,
-		.adv_data = {
-			.name_type = BLE_ADV_DATA_FULL_NAME,
-			.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
-			.manufacturer_data = & manuf_data
-		},
-
-	};
-
 // Update adv data
-
 static void advdata_update(uint8_t* array, uint8_t len)
 {
     uint32_t err_code;
 
-    // 1. Gyártói adatok frissítése a tömbben    
-    manuf_data.data        = array;
-    manuf_data.len         = len;
+	// Update manufacturer data (with custom data) 
+	manuf_data.data = array;
+	manuf_data.len = len;
 
-	struct ble_adv_data new = {
-		.manufacturer_data = &manuf_data
+	const struct ble_adv_data new_data = {
+		.manufacturer_data = & manuf_data
 	};
 
-    // 2. Az advertising struktúra összeállítása (név + adatok
+    // Update advertisement packet data
+	err_code = ble_adv_data_update (& ble_adv, & new_data, & new_data);
 
-	err_code = ble_adv_data_update (& ble_adv, & new, & new);
+	if (err_code) {
+		LOG_ERR("Failed to update advertisement data, err %d", err_code);
+	}
+	else {
+		LOG_INF("Advertisement data successfully updated");
+	}
 
 }
 
@@ -123,6 +115,7 @@ static void button_handler(uint8_t pin, uint8_t action)
 
 	if(action)
 	{	
+		// LED array updata
 		switch (pin)
 		{
 		case btn_0:
@@ -146,8 +139,9 @@ static void button_handler(uint8_t pin, uint8_t action)
 		}
 
 		led_handler(leds);
-		LOG_INF("LED: %d, is: %d", lednum, leds[lednum]);
+		LOG_INF("LED %d is %s", lednum, leds[lednum] ? "on" : "off");
 
+		// Update LED state in advertisement packet
 		advdata_update(leds, sizeof(leds));
 	}
 }
@@ -160,6 +154,18 @@ int main(void)
 	LOG_INF("Button LED toggle sample started");
 
 	led_init();
+
+	// Advertisement config data structure
+	static struct ble_adv_config ble_adv_cfg = {
+		.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG,
+		.evt_handler = ble_adv_evt_handler,
+		.adv_data = {
+			.name_type = BLE_ADV_DATA_FULL_NAME,
+			.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
+			.manufacturer_data = & manuf_data
+		},
+
+	};
 
 	struct bm_buttons_config configs[4] = {
 		{
