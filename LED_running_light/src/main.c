@@ -1,5 +1,5 @@
 /*
- * Sample application to test button interrupts and controlling LEDs.
+ * Simple LED running light
  */
 
 #include <zephyr/kernel.h> /* k_busy_wait() */

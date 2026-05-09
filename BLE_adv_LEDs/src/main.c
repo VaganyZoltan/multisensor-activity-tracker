@@ -1,5 +1,5 @@
 /*
- * Toggle LEDs using buttons and interrupts.
+ * Toggle LEDs using buttons and interrupts and send the state of the LEDs in the advertisement packet.
  */
 
 #include <bm/softdevice_handler/nrf_sdh.h>
