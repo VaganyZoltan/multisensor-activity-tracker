@@ -55,10 +55,10 @@ int main(void)
 	int err;
 	uint32_t nrf_err;
 
-	// 1. Definiáljuk a saját adatunkat
-	static uint8_t my_custom_data[] = { 0xB0, 0x00, 0x00, 0x00 }; // 4 bájtos példa adat
+	// Custom data
+	static uint8_t my_custom_data[] = { 0xB0, 0x00, 0x00, 0x00 }; // 4 byte example data
 
-	// 2. Létrehozzuk a gyártói adat struktúrát
+	// Manufacturer data structure
 	struct ble_adv_data_manufacturer manuf_data = {
 		.company_identifier = 0x0059, // Nordic Semiconductor ID
 		.data = my_custom_data,
