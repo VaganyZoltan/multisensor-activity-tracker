@@ -30,6 +30,12 @@ static struct ble_adv_data_manufacturer manuf_data = {
 	.len  = sizeof(my_custom_data)
 };
 
+const struct ble_adv_data adv_data = {
+		.name_type = BLE_ADV_DATA_FULL_NAME,
+		.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
+		.manufacturer_data = & manuf_data
+	};
+
 LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_RADIO_NOTIFICATION_LOG_LEVEL);
 
 /* BLE advertising instance */
@@ -104,14 +110,8 @@ static void advdata_update(uint8_t* array, uint8_t len)
 	manuf_data.data = array;
 	manuf_data.len = len;
 
-	const struct ble_adv_data new_data = {
-		.name_type = BLE_ADV_DATA_FULL_NAME,
-		.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
-		.manufacturer_data = & manuf_data
-	};
-
     // Update advertisement packet data
-	err_code = ble_adv_data_update (& ble_adv, & new_data, NULL); // NULL: no need for Scan Response
+	err_code = ble_adv_data_update (& ble_adv, & adv_data, NULL); // NULL: no need for Scan Response
 
 	if (err_code) {
 		LOG_ERR("Failed to update advertisement data, err %d", err_code);
@@ -173,12 +173,7 @@ int main(void)
 	static struct ble_adv_config ble_adv_cfg = {
 		.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG,
 		.evt_handler = ble_adv_evt_handler,
-		.adv_data = {
-			.name_type = BLE_ADV_DATA_FULL_NAME,
-			.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
-			.manufacturer_data = & manuf_data
-		},
-
+		.adv_data = adv_data,
 	};
 
 	struct bm_buttons_config configs[4] = {
