@@ -129,7 +129,7 @@ static void button_handler(uint8_t pin, uint8_t action)
 
 	if(action)
 	{	
-		// LED array updata
+		// LED array update
 		switch (pin)
 		{
 		case btn_0:
