@@ -18,15 +18,23 @@
 #define btn_2 40
 #define btn_3 4
 
+#define nRF_ID 0x0059 // Nordic Semiconductor ID
+
 // Default custom user data
-static uint8_t my_custom_data[] = { 'H', 'e', 'l', 'o' }; // 4 byte example data
+static uint8_t my_custom_data[] = { 0, 0, 0, 0}; // initial state of LEDs
 
 // User data embedded in manufacturer data field (dynamic)
 static struct ble_adv_data_manufacturer manuf_data = {
-	.company_identifier = 0x0059, // Nordic Semiconductor ID
+	.company_identifier = nRF_ID,
 	.data = my_custom_data,
 	.len  = sizeof(my_custom_data)
 };
+
+const struct ble_adv_data adv_data = {
+		.name_type = BLE_ADV_DATA_FULL_NAME,
+		.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
+		.manufacturer_data = & manuf_data
+	};
 
 LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_RADIO_NOTIFICATION_LOG_LEVEL);
 
@@ -102,13 +110,8 @@ static void advdata_update(uint8_t* array, uint8_t len)
 	manuf_data.data = array;
 	manuf_data.len = len;
 
-	const struct ble_adv_data new_data = {
-		.name_type = BLE_ADV_DATA_FULL_NAME,
-		.manufacturer_data = & manuf_data
-	};
-
     // Update advertisement packet data
-	err_code = ble_adv_data_update (& ble_adv, & new_data, & new_data);
+	err_code = ble_adv_data_update (& ble_adv, & adv_data, NULL); // NULL: no need for Scan Response
 
 	if (err_code) {
 		LOG_ERR("Failed to update advertisement data, err %d", err_code);
@@ -126,7 +129,7 @@ static void button_handler(uint8_t pin, uint8_t action)
 
 	if(action)
 	{	
-		// LED array updata
+		// LED array update
 		switch (pin)
 		{
 		case btn_0:
@@ -170,12 +173,7 @@ int main(void)
 	static struct ble_adv_config ble_adv_cfg = {
 		.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG,
 		.evt_handler = ble_adv_evt_handler,
-		.adv_data = {
-			.name_type = BLE_ADV_DATA_FULL_NAME,
-			.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE,
-			.manufacturer_data = & manuf_data
-		},
-
+		.adv_data = adv_data,
 	};
 
 	struct bm_buttons_config configs[4] = {

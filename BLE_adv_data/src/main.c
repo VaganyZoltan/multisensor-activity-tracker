@@ -13,6 +13,8 @@
 #include <hal/nrf_gpio.h>
 #include <board-config.h>
 
+#define nRF_ID 0x0059 // Nordic Semiconductor ID
+
 LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_RADIO_NOTIFICATION_LOG_LEVEL);
 
 /* BLE advertising instance */
@@ -56,11 +58,11 @@ int main(void)
 	uint32_t nrf_err;
 
 	// Custom data
-	static uint8_t my_custom_data[] = { 0xB0, 0x00, 0x00, 0x00 }; // 4 byte example data
+	static uint8_t my_custom_data[] = { 'H', 'E', 'L', 'L', 'O' }; // 5 byte example data
 
 	// Manufacturer data structure
 	struct ble_adv_data_manufacturer manuf_data = {
-		.company_identifier = 0x0059, // Nordic Semiconductor ID
+		.company_identifier = nRF_ID,
 		.data = my_custom_data,
 		.len    = sizeof(my_custom_data)
 	};
