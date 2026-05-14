@@ -160,13 +160,15 @@ static void button_handler(uint8_t pin, uint8_t action)
 		led_handler(leds);
 		LOG_INF("LED %d is %s", lednum, leds[lednum] ? "on" : "off");
 
+		// Data structure for updating GATT characteristic data
 		ble_gatts_value_t new_data = {
 			.len = sizeof(leds),
 			.p_value = leds,
 		};
 
-		uint16_t notif_len = 4;
+		uint16_t notif_len = sizeof(leds);
 
+		// Data structure for sending a notification
 		ble_gatts_hvx_params_t new_notif = {
 			.handle = led_handle.value_handle,
 			.type = BLE_GATT_HVX_NOTIFICATION,
