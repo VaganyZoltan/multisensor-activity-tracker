@@ -27,40 +27,50 @@ LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL);
 
 BLE_ADV_DEF(ble_adv); /* BLE advertising instance */
 
+
+// Custom UUIDs
+
+// Service
 const ble_uuid_t serv_uuid = {
 	.uuid = 0x1523,
 	.type = BLE_UUID_TYPE_BLE,
 };
 
+// LED characteristic
 const ble_uuid_t led_uuid = {
 	.uuid = 0x1524,
 	.type = BLE_UUID_TYPE_BLE,
 };
 
+// Service and Characteristic handles
 static uint16_t serv_handle;
-
-static uint8_t led_state [] = {0,0,0,0};
-
 static ble_gatts_char_handles_t led_handle;
 
+// Init user data
+const uint8_t led_state [] = {0,0,0,0}; // LEDs are initially off
+
+// LED characteristic and descpriptor attributes
 const ble_gatts_attr_md_t char_atr = {
-		.read_perm = {
+		.read_perm = { // Read permission, no security needed
 			.sm = 1,
 			.lv = 1,
 		},
-		.vloc = BLE_GATTS_VLOC_STACK,
+		.vloc = BLE_GATTS_VLOC_STACK, // User data location
 	};
 
+// LED charcteristic parameters
 static ble_gatts_attr_t led_data = {
 	.p_uuid = &led_uuid,
 	.p_attr_md = &char_atr,
 	.init_len = 4,
 	.max_len = 4,
-	.p_value = led_state,
+	.p_value = led_state, // init user data
 };
 
+// LED descriptor value
 const uint8_t led_char_name[] = "LED Status";
 
+// CCCD attributes (for notifications), should be writeable (client subscibing for notification)
 const ble_gatts_attr_md_t cccd_atr = {
 		.read_perm = {
 			.sm = 1,
@@ -73,8 +83,9 @@ const ble_gatts_attr_md_t cccd_atr = {
 		.vloc = BLE_GATTS_VLOC_STACK,
 	};
 
+// LED characteristic metadata including descriptor
 const ble_gatts_char_md_t led_md = {
-	.char_props = {
+	.char_props = { // Enable read and notify operations
 		.read = 1,
 		.notify = 1,
 	},
@@ -85,6 +96,7 @@ const ble_gatts_char_md_t led_md = {
 	.p_cccd_md = &cccd_atr,
 };
 
+// Init custom GATT service and characteristic using data structures above
 uint32_t custom_gatt_init(void){
 	uint32_t err = sd_ble_gatts_service_add(BLE_GATTS_SRVC_TYPE_PRIMARY, &serv_uuid, &serv_handle);
 	if(err)
@@ -94,8 +106,6 @@ uint32_t custom_gatt_init(void){
 
 	return err;
 }
-
-/* Device information service is single-instance */
 
 static void led_init(void)
 {
@@ -164,8 +174,10 @@ static void button_handler(uint8_t pin, uint8_t action)
 			.p_data = leds,
 		};
 		
+		// Update GATT data (for read operation)
 		sd_ble_gatts_value_set(BLE_CONN_HANDLE_INVALID, led_handle.value_handle, &new_data);
 
+		// Notify if connection is alive
 		if(conn_handle != BLE_CONN_HANDLE_INVALID)
 			sd_ble_gatts_hvx(conn_handle, &new_notif);
 	}
@@ -263,13 +275,6 @@ int main(void)
 
 	LOG_INF("Bluetooth enabled");
 
-	// custom_lts_service_init();
-	nrf_err = custom_gatt_init();
-
-	if (nrf_err) {
-		LOG_ERR("Failed to initialize custom GATT services: %#x", nrf_err);
-	}
-
 	led_init();
 
 	struct bm_buttons_config configs[4] = {
@@ -311,6 +316,13 @@ int main(void)
 	else
 		LOG_INF("Buttons initialized, press any button to toggle the matching LED");
 
+	// Initialize custom GATT service and characteristic
+	nrf_err = custom_gatt_init();
+	if (nrf_err) {
+		LOG_ERR("Failed to initialize custom GATT services: %#x", nrf_err);
+	}
+
+	// DIS init (device informations)
 	nrf_err = ble_dis_init(&dis_config);
 	if (nrf_err) {
 		LOG_ERR("Failed to initialize device information service, nrf_error %#x", nrf_err);
