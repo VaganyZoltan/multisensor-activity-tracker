@@ -1,0 +1,197 @@
+<!DOCTYPE HTML>
+
+<html>
+   <head>
+
+		
+   </head>
+
+   <body>
+<!--    <h1>Oscilloscopell</h1>-->
+
+    <canvas id="osc" width="1000" height="800"></canvas>
+
+    <script type="text/javascript">
+
+      if ("WebSocket" in window) {
+<!--               alert("WebSocket is supported by your Browser!");-->
+
+        // setup drawing
+        var osc = document.getElementById('osc');
+        var width = osc.getAttribute("width");
+        var height = osc.getAttribute("height");
+
+        var max_y = 65535;
+
+        function view_x(x, len) {
+            return x * width / len;
+        }
+
+        function view_y(y) {
+            return height - y * height / max_y;
+        }
+
+        // connect to websocket
+        var socket = new WebSocket("ws://localhost:8765");
+
+        var oldtime = 0;
+        var oS0 = 0;
+        var oS1 = 0;
+        var oS2 = 0;
+        var oS3 = 0;
+
+        var oM0 = 0;
+        var oM1 = 0;
+        var oM2 = 0;
+        var oM3 = 0;
+
+
+        socket.onopen = function() {
+            // bind to socket events
+            socket.onmessage = function(event) {
+
+                var data = event.data;
+                console.log(data);
+                const sensors = data.split(',');
+
+                const timestamp = new Date().getTime();
+<!--                console.log(timestamp-oldtime);-->
+                oldtime = timestamp
+
+                var d0 = parseInt(sensors[1]) * 0.5;
+                var d1 = parseInt(sensors[2]) * 0.5;
+                var d2 = parseInt(sensors[3]) * 0.5;
+                var d3 = parseInt(sensors[4]) * 0.5;
+
+                // prepare drawing
+                var ctx = osc.getContext('2d');
+                ctx.fillStyle = '#FFFFFF';
+
+                // clear screen
+                ctx.clearRect(0, 0, width, height);
+
+
+                if (sensors[0] == 'L') {
+
+                oS0 = d0
+                oS1 = d1
+                oS2 = d2
+                oS3 = d3
+
+                ctx.strokeStyle = '#0000FF';
+                ctx.beginPath();
+                ctx.arc(350, 100, d3, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF0000';
+                ctx.beginPath();
+                ctx.arc(350, 190, d0, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF00FF';
+                ctx.beginPath();
+                ctx.arc(204, 210, d1, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#00FF00';
+                ctx.beginPath();
+                ctx.arc(260, 490, d2, 0, Math.PI*2);
+                ctx.stroke();
+
+
+
+                ctx.strokeStyle = '#0000FF';
+                ctx.beginPath();
+                ctx.arc(1000-350, 100, oM3, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF0000';
+                ctx.beginPath();
+                ctx.arc(1000-350, 190, oM0, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF00FF';
+                ctx.beginPath();
+                ctx.arc(1000-204, 210, oM1, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#00FF00';
+                ctx.beginPath();
+                ctx.arc(1000-260, 490, oM2, 0, Math.PI*2);
+                ctx.stroke();
+
+
+                }
+
+                else {
+
+                oM0 = d0
+                oM1 = d1
+                oM2 = d2
+                oM3 = d3
+
+                ctx.strokeStyle = '#0000FF';
+                ctx.beginPath();
+                ctx.arc(1000-350, 100, d3, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF0000';
+                ctx.beginPath();
+                ctx.arc(1000-350, 190, d0, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF00FF';
+                ctx.beginPath();
+                ctx.arc(1000-204, 210, d1, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#00FF00';
+                ctx.beginPath();
+                ctx.arc(1000-260, 490, d2, 0, Math.PI*2);
+                ctx.stroke();
+
+
+
+                ctx.strokeStyle = '#0000FF';
+                ctx.beginPath();
+                ctx.arc(350, 100, oS3, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF0000';
+                ctx.beginPath();
+                ctx.arc(350, 190, oS0, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#FF00FF';
+                ctx.beginPath();
+                ctx.arc(204, 210, oS1, 0, Math.PI*2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#00FF00';
+                ctx.beginPath();
+                ctx.arc(260, 490, oS2, 0, Math.PI*2);
+                ctx.stroke();
+
+
+                }
+
+            };
+            socket.onerror = function(event) {
+                console.log('error:', event);
+            };
+            socket.onclose = function(event) {
+                console.log('close:', event.wasClean, event);
+            }
+            // send configuration
+            socket.send(JSON.stringify({'interval': 0.1}));
+        };
+         } else {
+
+               // The browser doesn't support WebSocket
+               alert("WebSocket NOT supported by your Browser!");
+            }
+    </script>
+</body>
+
+
+</html>
