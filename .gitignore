@@ -1,2 +1,12 @@
 .vscode/
 build/
+
+# --- KiCad szűrők ---
+*.kicad_prl
+*.bak
+*-bak
+_autosave-*
+*.kicad_sch-bak
+*.kicad_pcb-bak
+fp-info-cache
+*-backups/
