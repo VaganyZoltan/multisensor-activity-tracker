@@ -1,0 +1,27 @@
+cmake:
+  application:
+    source-dir: 'C:/ncs/nrf-bm/v1.0.0/zephyr/share/sysbuild'
+  board:
+    name: 'bm_nrf54l15dk'
+    path:
+     - 'C:/ncs/nrf-bm/v1.0.0/nrf-bm/boards/nordic/bm_nrf54l15dk'
+    qualifiers: 'nrf54l15/cpuapp/s115_softdevice'
+    revision: ''
+  images:
+   - name: 'analog_read_periodically'
+     source-dir: 'C:/dev/shoe/firmware/prototype_codes/analog_read_periodically'
+     type: 'MAIN'
+   - name: 'softdevice'
+     source-dir: ''
+  kconfig:
+    files:
+     - 'C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/_sysbuild/empty.conf'
+     - 'C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/_sysbuild/empty.conf'
+    user-files:
+     - 'C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/_sysbuild/empty.conf'
+  sysbuild: 'true'
+version: '0.1.0'
+west:
+  command: 'C:\ncs\toolchains\66cdf9b75e\opt\bin\Scripts\west build --build-dir c:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1 c:/dev/shoe/firmware/prototype_codes/analog_read_periodically --pristine --board bm_nrf54l15dk/nrf54l15/cpuapp/s115_softdevice -- -DCONFIG_DEBUG_THREAD_INFO=y -DCONF_FILE=prj.conf'
+  topdir: 'c:\ncs\nrf-bm\v1.0.0'
+  version: '1.4.0'

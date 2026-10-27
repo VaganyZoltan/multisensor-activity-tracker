@@ -59,7 +59,7 @@ int main(void)
         return err;
     }
 
-	err = bm_timer_start(&blink_timer, BM_TIMER_MS_TO_TICKS(500), NULL);
+	err = bm_timer_start(&blink_timer, BM_TIMER_MS_TO_TICKS(2000), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
         return err;

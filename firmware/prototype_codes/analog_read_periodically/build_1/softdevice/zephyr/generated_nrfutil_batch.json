@@ -1,0 +1,17 @@
+{
+  "nrfutil_device_version": "2.15.2",
+  "family": "NRF54L_FAMILY",
+  "operations": [
+    {
+      "core": "NRFDL_DEVICE_CORE_APPLICATION",
+      "operation": {
+        "chip_erase_mode": "ERASE_ALL",
+        "firmware": {
+          "file": "C:\\ncs\\nrf-bm\\v1.0.0\\nrf-bm\\components\\softdevice\\s115\\s115_nrf54l15_9.0.0_softdevice.hex"
+        },
+        "type": "program",
+        "verify": "VERIFY_READ"
+      }
+    }
+  ]
+}

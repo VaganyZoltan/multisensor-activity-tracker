@@ -1,0 +1,13 @@
+# Target labels
+ softdevice
+# Source files and their labels
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/CMakeFiles/softdevice
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/CMakeFiles/softdevice.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/CMakeFiles/softdevice-complete.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/softdevice-prefix/src/softdevice-stamp/softdevice-build.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/softdevice-prefix/src/softdevice-stamp/softdevice-configure.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/softdevice-prefix/src/softdevice-stamp/softdevice-download.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/softdevice-prefix/src/softdevice-stamp/softdevice-install.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/softdevice-prefix/src/softdevice-stamp/softdevice-mkdir.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/softdevice-prefix/src/softdevice-stamp/softdevice-patch.rule
+C:/dev/shoe/firmware/prototype_codes/analog_read_periodically/build_1/modules/nrf-bm/softdevice-prefix/src/softdevice-stamp/softdevice-update.rule

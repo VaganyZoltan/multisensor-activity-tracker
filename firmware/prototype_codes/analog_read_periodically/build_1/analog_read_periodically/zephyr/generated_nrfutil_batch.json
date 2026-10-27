@@ -1,0 +1,24 @@
+{
+  "nrfutil_device_version": "2.15.2",
+  "family": "NRF54L_FAMILY",
+  "operations": [
+    {
+      "core": "NRFDL_DEVICE_CORE_APPLICATION",
+      "operation": {
+        "chip_erase_mode": "ERASE_NONE",
+        "firmware": {
+          "file": "C:\\dev\\shoe\\firmware\\prototype_codes\\analog_read_periodically\\build_1\\analog_read_periodically\\zephyr\\zephyr.hex"
+        },
+        "type": "program",
+        "verify": "VERIFY_READ"
+      }
+    },
+    {
+      "core": "NRFDL_DEVICE_CORE_APPLICATION",
+      "operation": {
+        "option": "RESET_PIN",
+        "type": "reset"
+      }
+    }
+  ]
+}

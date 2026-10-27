@@ -1,0 +1,2 @@
+# Load Zephyr board Kconfig descriptions.
+osource "C:/ncs/nrf-bm/v1.0.0/nrf-bm/boards/nordic/bm_nrf54l15dk/Kconfig"

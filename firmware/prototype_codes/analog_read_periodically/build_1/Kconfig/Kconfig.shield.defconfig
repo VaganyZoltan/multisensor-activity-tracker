@@ -1,0 +1,2 @@
+osource "C:/ncs/nrf-bm/v1.0.0/nrf/boards/shields/*/Kconfig.defconfig"
+osource "C:/ncs/nrf-bm/v1.0.0/nrf-bm/boards/shields/*/Kconfig.defconfig"

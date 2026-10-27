@@ -1,0 +1,3 @@
+"nrf":"C:/ncs/nrf-bm/v1.0.0/nrf":"C:/ncs/nrf-bm/v1.0.0/nrf/sysbuild"
+"mcuboot":"C:/ncs/nrf-bm/v1.0.0/bootloader/mcuboot":"C:/ncs/nrf-bm/v1.0.0/bootloader/mcuboot/boot/zephyr/sysbuild"
+"nrf-bm":"C:/ncs/nrf-bm/v1.0.0/nrf-bm":"C:/ncs/nrf-bm/v1.0.0/nrf-bm/sysbuild"
