@@ -1,197 +1,102 @@
 <!DOCTYPE HTML>
-
 <html>
-   <head>
-
-		
-   </head>
-
-   <body>
-<!--    <h1>Oscilloscopell</h1>-->
-
-    <canvas id="osc" width="1000" height="800"></canvas>
+<head>
+    <meta charset="utf-8">
+    <title>Szenzor Vizualizáció</title>
+    <style>
+        body { background-color: #1a1a1a; color: #fff; text-align: center; font-family: sans-serif; }
+        canvas { background-color: #000; border: 2px solid #444; border-radius: 8px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <h2>BLE Talpnyomás Szenzorok</h2>
+    <canvas id="osc" width="1000" height="700"></canvas>
 
     <script type="text/javascript">
-
-      if ("WebSocket" in window) {
-<!--               alert("WebSocket is supported by your Browser!");-->
-
-        // setup drawing
         var osc = document.getElementById('osc');
-        var width = osc.getAttribute("width");
-        var height = osc.getAttribute("height");
+        var ctx = osc.getContext('2d');
+        var width = osc.width;
+        var height = osc.height;
 
-        var max_y = 65535;
+        // Bal (L) és Jobb (R) szenzorértékek tárolása
+        var leftSensors = [0, 0, 0, 0];
+        var rightSensors = [0, 0, 0, 0];
 
-        function view_x(x, len) {
-            return x * width / len;
+        function drawCircles() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Címkék
+            ctx.fillStyle = '#888';
+            ctx.font = '20px sans-serif';
+            ctx.fillText("BAL LÁB", 250, 50);
+            ctx.fillText("JOBB LÁB", 700, 50);
+
+            // Pozíciók a vásznon (x, y koordináták)
+            var leftPositions = [
+                {x: 350, y: 190, color: '#FF3333'}, // d0
+                {x: 200, y: 230, color: '#FF33FF'}, // d1
+                {x: 270, y: 520, color: '#33FF33'}, // d2
+                {x: 350, y: 110, color: '#3399FF'}  // d3
+            ];
+
+            var rightPositions = [
+                {x: 650, y: 190, color: '#FF3333'},
+                {x: 800, y: 230, color: '#FF33FF'},
+                {x: 730, y: 520, color: '#33FF33'},
+                {x: 650, y: 110, color: '#3399FF'}
+            ];
+
+            // Bal oldali pontok rajzolása
+            for (var i = 0; i < 4; i++) {
+                var r = Math.max(5, Math.min(leftSensors[i] * 0.05, 80)); // méretkorlát (min 5px, max 80px)
+                ctx.strokeStyle = leftPositions[i].color;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(leftPositions[i].x, leftPositions[i].y, r, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // Jobb oldali pontok rajzolása
+            for (var i = 0; i < 4; i++) {
+                var r = Math.max(5, Math.min(rightSensors[i] * 0.05, 80));
+                ctx.strokeStyle = rightPositions[i].color;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(rightPositions[i].x, rightPositions[i].y, r, 0, Math.PI * 2);
+                ctx.stroke();
+            }
         }
 
-        function view_y(y) {
-            return height - y * height / max_y;
-        }
-
-        // connect to websocket
         var socket = new WebSocket("ws://localhost:8765");
 
-        var oldtime = 0;
-        var oS0 = 0;
-        var oS1 = 0;
-        var oS2 = 0;
-        var oS3 = 0;
-
-        var oM0 = 0;
-        var oM1 = 0;
-        var oM2 = 0;
-        var oM3 = 0;
-
-
         socket.onopen = function() {
-            // bind to socket events
-            socket.onmessage = function(event) {
-
-                var data = event.data;
-                console.log(data);
-                const sensors = data.split(',');
-
-                const timestamp = new Date().getTime();
-<!--                console.log(timestamp-oldtime);-->
-                oldtime = timestamp
-
-                var d0 = parseInt(sensors[1]) * 0.5;
-                var d1 = parseInt(sensors[2]) * 0.5;
-                var d2 = parseInt(sensors[3]) * 0.5;
-                var d3 = parseInt(sensors[4]) * 0.5;
-
-                // prepare drawing
-                var ctx = osc.getContext('2d');
-                ctx.fillStyle = '#FFFFFF';
-
-                // clear screen
-                ctx.clearRect(0, 0, width, height);
-
-
-                if (sensors[0] == 'L') {
-
-                oS0 = d0
-                oS1 = d1
-                oS2 = d2
-                oS3 = d3
-
-                ctx.strokeStyle = '#0000FF';
-                ctx.beginPath();
-                ctx.arc(350, 100, d3, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF0000';
-                ctx.beginPath();
-                ctx.arc(350, 190, d0, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF00FF';
-                ctx.beginPath();
-                ctx.arc(204, 210, d1, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#00FF00';
-                ctx.beginPath();
-                ctx.arc(260, 490, d2, 0, Math.PI*2);
-                ctx.stroke();
-
-
-
-                ctx.strokeStyle = '#0000FF';
-                ctx.beginPath();
-                ctx.arc(1000-350, 100, oM3, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF0000';
-                ctx.beginPath();
-                ctx.arc(1000-350, 190, oM0, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF00FF';
-                ctx.beginPath();
-                ctx.arc(1000-204, 210, oM1, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#00FF00';
-                ctx.beginPath();
-                ctx.arc(1000-260, 490, oM2, 0, Math.PI*2);
-                ctx.stroke();
-
-
-                }
-
-                else {
-
-                oM0 = d0
-                oM1 = d1
-                oM2 = d2
-                oM3 = d3
-
-                ctx.strokeStyle = '#0000FF';
-                ctx.beginPath();
-                ctx.arc(1000-350, 100, d3, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF0000';
-                ctx.beginPath();
-                ctx.arc(1000-350, 190, d0, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF00FF';
-                ctx.beginPath();
-                ctx.arc(1000-204, 210, d1, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#00FF00';
-                ctx.beginPath();
-                ctx.arc(1000-260, 490, d2, 0, Math.PI*2);
-                ctx.stroke();
-
-
-
-                ctx.strokeStyle = '#0000FF';
-                ctx.beginPath();
-                ctx.arc(350, 100, oS3, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF0000';
-                ctx.beginPath();
-                ctx.arc(350, 190, oS0, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#FF00FF';
-                ctx.beginPath();
-                ctx.arc(204, 210, oS1, 0, Math.PI*2);
-                ctx.stroke();
-
-                ctx.strokeStyle = '#00FF00';
-                ctx.beginPath();
-                ctx.arc(260, 490, oS2, 0, Math.PI*2);
-                ctx.stroke();
-
-
-                }
-
-            };
-            socket.onerror = function(event) {
-                console.log('error:', event);
-            };
-            socket.onclose = function(event) {
-                console.log('close:', event.wasClean, event);
-            }
-            // send configuration
-            socket.send(JSON.stringify({'interval': 0.1}));
+            console.log("WebSocket csatlakozva!");
+            drawCircles();
         };
-         } else {
 
-               // The browser doesn't support WebSocket
-               alert("WebSocket NOT supported by your Browser!");
+        socket.onmessage = function(event) {
+            var parts = event.data.split(',');
+            if (parts[0] !== 'data') return;
+
+            // Formátum: data, MAC, OLDAL(L/R), d0, d1, d2, d3, ido
+            var side = parts[2];
+            var d0 = parseInt(parts[3]) || 0;
+            var d1 = parseInt(parts[4]) || 0;
+            var d2 = parseInt(parts[5]) || 0;
+            var d3 = parseInt(parts[6]) || 0;
+
+            if (side === 'L') {
+                leftSensors = [d0, d1, d2, d3];
+            } else {
+                rightSensors = [d0, d1, d2, d3];
             }
+
+            drawCircles();
+        };
+
+        socket.onerror = function(err) {
+            console.error("WebSocket hiba:", err);
+        };
     </script>
 </body>
-
-
 </html>

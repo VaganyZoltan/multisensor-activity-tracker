@@ -64,37 +64,35 @@ async def connect_to_device(lock: asyncio.Lock, name_or_address: str, notify_uui
             # without disconnecting this one.
 
             async def callback(_, pack):
+                data = pack[1:9]
+
+                string_data = "data,"
+                string_data += name_or_address + ","
                 
+                # Ha a firmware-ből nem megfelelő betű jönne, a MAC cím alapján különválasztjuk:
+                side = chr(pack[0])
+                # Ha mindkettő ugyanazt küldi, felülbírálhatod a MAC alapján:
+                side = 'L' if name_or_address == '9C:95:6E:45:D5:79' else 'R'
 
-                    data = pack[1:9]
-
-                    string_data = "data,"
-                    string_data += name_or_address + ",";
-                    string_data += chr(pack[0]) + ","
-                    
-                    vals = [0,0,0,0]
-                    vals[0] = int(data[0]) | (int(data[1]) << 8)
-                    vals[1] = int(data[2]) | (int(data[3]) << 8)
-                    vals[2] = int(data[4]) | (int(data[5]) << 8)
-                    vals[3] = int(data[6]) | (int(data[7]) << 8)
-                    
-                    string_data += str(vals[0]) + ","
-                    string_data += str(vals[1]) + ","
-                    string_data += str(vals[2]) + ","
-                    string_data += str(vals[3]) + ","
-                    
-                    current_time = datetime.now()
-                    string_data += str(current_time.hour) + ":" + str(current_time.minute) + ":" + str(current_time.second) + ":" + str(int(current_time.microsecond/1000))
-                    
-                    print(f"{string_data}");
-                    file = open(file_path, 'a')
-                    file.write(f"{string_data}" + "\n")
-                    file.close()
-
-                    try:
-                        await queue.put(string_data)
-                    except:
-                        pass
+                string_data += side + ","
+                
+                vals = [0, 0, 0, 0]
+                vals[0] = int(data[0]) | (int(data[1]) << 8)
+                vals[1] = int(data[2]) | (int(data[3]) << 8)
+                vals[2] = int(data[4]) | (int(data[5]) << 8)
+                vals[3] = int(data[6]) | (int(data[7]) << 8)
+                
+                string_data += f"{vals[0]},{vals[1]},{vals[2]},{vals[3]},"
+                
+                current_time = datetime.now()
+                string_data += f"{current_time.hour}:{current_time.minute}:{current_time.second}:{int(current_time.microsecond/1000)}"
+                
+                print(f"{string_data}")
+                
+                try:
+                    await queue.put(string_data)
+                except:
+                    pass
 
             await client.start_notify(notify_uuid, callback)
             await asyncio.sleep(5000.0)
@@ -147,8 +145,8 @@ async def main():
     file.write("time," + str(current_time.year) + ":" + str(current_time.month) + ":" + str(current_time.day) + ":" + str(current_time.hour) + ":" + str(current_time.minute) + "\n")
     file.close()
 
-    client_task1 = connect_to_device(lock, '9C:95:6E:45:F4:26', UART_TX_CHAR_UUID, queue)
-    client_task2 = connect_to_device(lock, '9C:95:6E:45:D5:C0', UART_TX_CHAR_UUID, queue)
+    client_task1 = connect_to_device(lock, '9C:95:6E:45:D5:79', UART_TX_CHAR_UUID, queue)
+    client_task2 = connect_to_device(lock, '9C:95:6E:40:BD:9B', UART_TX_CHAR_UUID, queue)
     consumer_task = run_ws_server(queue)
 
     try:
