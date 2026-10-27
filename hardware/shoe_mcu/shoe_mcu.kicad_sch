@@ -3821,7 +3821,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Connector_JST:JST_EH_S4B-EH_1x04_P2.50mm_Horizontal"
+		(property "Footprint" "Connector_JST:JST_GH_SM04B-GHS-TB_1x04-1MP_P1.25mm_Horizontal"
 			(at 171.45 80.01 0)
 			(hide yes)
 			(show_name no)
@@ -4073,7 +4073,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Switch:EG2208A"
 			(at 60.96 130.81 0)
 			(hide yes)
 			(show_name no)
@@ -4167,7 +4167,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Connector_JST:JST_EH_S2B-EH_1x02_P2.50mm_Horizontal"
+		(property "Footprint" "Connector_JST:JST_GH_SM02B-GHS-TB_1x02-1MP_P1.25mm_Horizontal"
 			(at 45.72 128.016 90)
 			(hide yes)
 			(show_name no)
