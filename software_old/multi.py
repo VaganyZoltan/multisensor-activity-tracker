@@ -11,9 +11,10 @@ from bleak import BleakClient, BleakScanner
 from datetime import datetime
 
 
-UART_SERVICE_UUID = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
-UART_RX_CHAR_UUID = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
-UART_TX_CHAR_UUID = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
+# A C kódban megadott 0x1523 (Service) és 0x1524 (Characteristic) alapján:
+UART_SERVICE_UUID = "00001523-0000-1000-8000-00805f9b34fb"
+UART_RX_CHAR_UUID = "00001524-0000-1000-8000-00805f9b34fb" # Ha van irás is
+UART_TX_CHAR_UUID = "00001524-0000-1000-8000-00805f9b34fb" # Erről olvassa a notificationöket
 file_path = ""
 
 async def connect_to_device(lock: asyncio.Lock, name_or_address: str, notify_uuid: str, queue: asyncio.Queue):
@@ -72,7 +73,7 @@ async def connect_to_device(lock: asyncio.Lock, name_or_address: str, notify_uui
                 # Ha a firmware-ből nem megfelelő betű jönne, a MAC cím alapján különválasztjuk:
                 side = chr(pack[0])
                 # Ha mindkettő ugyanazt küldi, felülbírálhatod a MAC alapján:
-                side = 'L' if name_or_address == '9C:95:6E:45:D5:79' else 'R'
+                side = 'L' if name_or_address == 'DC:DA:D0:17:83:42' else 'R'
 
                 string_data += side + ","
                 
@@ -145,8 +146,8 @@ async def main():
     file.write("time," + str(current_time.year) + ":" + str(current_time.month) + ":" + str(current_time.day) + ":" + str(current_time.hour) + ":" + str(current_time.minute) + "\n")
     file.close()
 
-    client_task1 = connect_to_device(lock, '9C:95:6E:45:D5:79', UART_TX_CHAR_UUID, queue)
-    client_task2 = connect_to_device(lock, '9C:95:6E:40:BD:9B', UART_TX_CHAR_UUID, queue)
+    client_task1 = connect_to_device(lock, 'DC:DA:D0:17:83:42', UART_TX_CHAR_UUID, queue)
+    client_task2 = connect_to_device(lock, 'D2:FB:02:F9:F9:1F', UART_TX_CHAR_UUID, queue)
     consumer_task = run_ws_server(queue)
 
     try:
