@@ -1160,6 +1160,270 @@
 			)
 			(embedded_fonts no)
 		)
+		(symbol "SWS005-015R12SSA:SWS005-015R12SSA"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "S"
+				(at 24.13 7.62 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Value" "SWS005-015R12SSA"
+				(at 24.13 5.08 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Footprint" "SWS005015R12SSA"
+				(at 24.13 -94.92 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Datasheet" "https://gct.co/files/drawings/sws005.pdf"
+				(at 24.13 -194.92 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Description" "6.60mm x 2.75mm x 1.40mm Surface Mount Slide Switch"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Height" "1.6"
+				(at 24.13 -394.92 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Mouser Part Number" ""
+				(at 24.13 -494.92 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Mouser Price/Stock" ""
+				(at 24.13 -594.92 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Manufacturer_Name" "GCT (GLOBAL CONNECTOR TECHNOLOGY)"
+				(at 24.13 -694.92 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Manufacturer_Part_Number" "SWS005-015R12SSA"
+				(at 24.13 -794.92 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(symbol "SWS005-015R12SSA_1_1"
+				(rectangle
+					(start 5.08 2.54)
+					(end 22.86 -10.16)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+				(pin no_connect line
+					(at 0 0 0)
+					(length 5.08)
+					(name "N.C."
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -2.54 0)
+					(length 5.08)
+					(name "COM"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -5.08 0)
+					(length 5.08)
+					(name "N.O."
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -7.62 0)
+					(length 5.08)
+					(name "MP_1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 27.94 0 180)
+					(length 5.08)
+					(name "MP_2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 27.94 -2.54 180)
+					(length 5.08)
+					(name "MP_3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 27.94 -5.08 180)
+					(length 5.08)
+					(name "MP_4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
 		(symbol "Seeed_Studio_XIAO_Series:XIAO-nRF54l15-SMD"
 			(exclude_from_sim no)
 			(in_bom yes)
@@ -1852,196 +2116,6 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "Switch:SW_SPDT_321"
-			(pin_names
-				(offset 1)
-				(hide yes)
-			)
-			(exclude_from_sim no)
-			(in_bom yes)
-			(on_board yes)
-			(in_pos_files yes)
-			(duplicate_pin_numbers_are_jumpers no)
-			(property "Reference" "SW"
-				(at 0 5.08 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-				)
-			)
-			(property "Value" "SW_SPDT_321"
-				(at 0 -5.08 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-				)
-			)
-			(property "Footprint" ""
-				(at 0 -10.16 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-				)
-			)
-			(property "Datasheet" ""
-				(at 0 -7.62 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-				)
-			)
-			(property "Description" "Switch, single pole double throw"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-				)
-			)
-			(property "ki_keywords" "switch single-pole double-throw spdt ON-ON"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-				)
-			)
-			(symbol "SW_SPDT_321_0_1"
-				(circle
-					(center -2.032 0)
-					(radius 0.4572)
-					(stroke
-						(width 0)
-						(type default)
-					)
-					(fill
-						(type none)
-					)
-				)
-				(polyline
-					(pts
-						(xy -1.651 0.254) (xy 1.651 2.286)
-					)
-					(stroke
-						(width 0)
-						(type default)
-					)
-					(fill
-						(type none)
-					)
-				)
-				(circle
-					(center 2.032 2.54)
-					(radius 0.4572)
-					(stroke
-						(width 0)
-						(type default)
-					)
-					(fill
-						(type none)
-					)
-				)
-				(circle
-					(center 2.032 -2.54)
-					(radius 0.4572)
-					(stroke
-						(width 0)
-						(type default)
-					)
-					(fill
-						(type none)
-					)
-				)
-			)
-			(symbol "SW_SPDT_321_1_1"
-				(rectangle
-					(start -3.175 3.81)
-					(end 3.175 -3.81)
-					(stroke
-						(width 0)
-						(type default)
-					)
-					(fill
-						(type background)
-					)
-				)
-				(pin passive line
-					(at 5.08 -2.54 180)
-					(length 2.54)
-					(name "C"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "1"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at -5.08 0 0)
-					(length 2.54)
-					(name "B"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "2"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at 5.08 2.54 180)
-					(length 2.54)
-					(name "A"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "3"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-			)
-			(embedded_fonts no)
-		)
 		(symbol "power:GND"
 			(power global)
 			(pin_numbers
@@ -2273,6 +2347,12 @@
 		(uuid "b187ddc5-8ccd-413e-8cc2-26d7f6c3e03b")
 	)
 	(junction
+		(at 99.06 147.32)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "bce3f0a8-9d33-41ca-8d7b-4877f9d26513")
+	)
+	(junction
 		(at 205.74 26.67)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -2309,6 +2389,12 @@
 		(uuid "eb40878c-f0f2-42ed-8499-5866ab58651a")
 	)
 	(junction
+		(at 99.06 149.86)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "f726b908-b4ab-49d6-86cb-ab15cf1acaef")
+	)
+	(junction
 		(at 139.7 129.54)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -2319,6 +2405,16 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "f814d3cb-20a3-45f6-8779-92e47a364df7")
+	)
+	(wire
+		(pts
+			(xy 59.69 170.18) (xy 59.69 172.72)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "04603622-4751-4659-bc8c-59373587b332")
 	)
 	(wire
 		(pts
@@ -2369,6 +2465,26 @@
 			(type default)
 		)
 		(uuid "0f43b1dc-7a4e-4367-99ea-b42de84b5942")
+	)
+	(wire
+		(pts
+			(xy 99.06 149.86) (xy 99.06 153.67)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "11e96d0c-f613-46f6-b11b-427155720557")
+	)
+	(wire
+		(pts
+			(xy 99.06 144.78) (xy 99.06 147.32)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "1227859c-5431-44be-95c2-23c33b275249")
 	)
 	(wire
 		(pts
@@ -2472,6 +2588,16 @@
 	)
 	(wire
 		(pts
+			(xy 96.52 149.86) (xy 99.06 149.86)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "303e3ef5-4404-4fe7-9d93-9ab046e89626")
+	)
+	(wire
+		(pts
 			(xy 205.74 27.94) (xy 205.74 26.67)
 		)
 		(stroke
@@ -2479,6 +2605,16 @@
 			(type default)
 		)
 		(uuid "32eb59af-e4be-4bb3-95ab-a13ef853dbbd")
+	)
+	(wire
+		(pts
+			(xy 66.04 120.65) (xy 66.04 147.32)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "36fdb923-781a-49be-b243-9445d258989a")
 	)
 	(wire
 		(pts
@@ -2682,16 +2818,6 @@
 	)
 	(wire
 		(pts
-			(xy 46.99 128.27) (xy 52.07 128.27)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "7553b029-f3cb-4cde-8a7b-eea8613651e6")
-	)
-	(wire
-		(pts
 			(xy 166.37 132.08) (xy 161.29 132.08)
 		)
 		(stroke
@@ -2739,6 +2865,16 @@
 			(type default)
 		)
 		(uuid "7f9a8461-eb1f-41ee-80c2-d7b86bd9a8ca")
+	)
+	(wire
+		(pts
+			(xy 59.69 149.86) (xy 68.58 149.86)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "826d223a-5146-4e4a-ba6d-9be7c7a2b709")
 	)
 	(wire
 		(pts
@@ -2822,16 +2958,6 @@
 	)
 	(wire
 		(pts
-			(xy 66.04 130.81) (xy 62.23 130.81)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "9c47a845-b6d5-488c-bbfa-26aa22b52d8c")
-	)
-	(wire
-		(pts
 			(xy 139.7 127) (xy 139.7 129.54)
 		)
 		(stroke
@@ -2862,16 +2988,6 @@
 	)
 	(wire
 		(pts
-			(xy 46.99 143.51) (xy 46.99 146.05)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "b2a6cdb5-e6d7-4446-a4b9-dce50eef30df")
-	)
-	(wire
-		(pts
 			(xy 215.9 26.67) (xy 205.74 26.67)
 		)
 		(stroke
@@ -2889,16 +3005,6 @@
 			(type default)
 		)
 		(uuid "b5f6af9a-415d-493a-a641-1ec7bb167e09")
-	)
-	(wire
-		(pts
-			(xy 66.04 120.65) (xy 66.04 130.81)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "bb6b7aa6-f268-47fc-bfda-ccbb0e580e3e")
 	)
 	(wire
 		(pts
@@ -2962,6 +3068,16 @@
 	)
 	(wire
 		(pts
+			(xy 96.52 147.32) (xy 99.06 147.32)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ca32c320-586d-48a4-a475-5658f6295795")
+	)
+	(wire
+		(pts
 			(xy 182.88 77.47) (xy 182.88 80.01)
 		)
 		(stroke
@@ -2982,6 +3098,16 @@
 	)
 	(wire
 		(pts
+			(xy 96.52 144.78) (xy 99.06 144.78)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "cd1a6095-8263-4132-b424-757dcff6b571")
+	)
+	(wire
+		(pts
 			(xy 215.9 74.93) (xy 231.14 74.93)
 		)
 		(stroke
@@ -2999,6 +3125,16 @@
 			(type default)
 		)
 		(uuid "ce4c3c36-e422-452e-8d73-c2b092fffa8a")
+	)
+	(wire
+		(pts
+			(xy 66.04 147.32) (xy 68.58 147.32)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "cf1ee3ca-59f6-4aef-bd0b-686bbd1f3bab")
 	)
 	(wire
 		(pts
@@ -3029,6 +3165,16 @@
 			(type default)
 		)
 		(uuid "daab4f91-9296-432a-bb93-c419e8aa35a6")
+	)
+	(wire
+		(pts
+			(xy 67.31 152.4) (xy 68.58 152.4)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ddeb1ebd-ffc3-4175-b8c9-9b04a4c5f436")
 	)
 	(wire
 		(pts
@@ -3112,7 +3258,7 @@
 	)
 	(wire
 		(pts
-			(xy 46.99 128.27) (xy 46.99 135.89)
+			(xy 59.69 149.86) (xy 59.69 162.56)
 		)
 		(stroke
 			(width 0)
@@ -3129,6 +3275,16 @@
 			(type default)
 		)
 		(uuid "f1d1a8e5-5a88-446f-9086-e91fea60698a")
+	)
+	(wire
+		(pts
+			(xy 99.06 147.32) (xy 99.06 149.86)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f225b12e-305a-4475-938f-1676f290e834")
 	)
 	(wire
 		(pts
@@ -3179,6 +3335,16 @@
 			(type default)
 		)
 		(uuid "fa26b151-42fc-4c88-b164-f71cbd83b933")
+	)
+	(wire
+		(pts
+			(xy 67.31 154.94) (xy 67.31 152.4)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "fbca30ea-2189-436c-8e4f-1ef2158f34ad")
 	)
 	(wire
 		(pts
@@ -4133,6 +4299,163 @@
 		)
 	)
 	(symbol
+		(lib_id "SWS005-015R12SSA:SWS005-015R12SSA")
+		(at 68.58 144.78 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "10250edd-a5f4-4d8e-adeb-b7848896889f")
+		(property "Reference" "S1"
+			(at 82.55 137.16 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "SWS005-015R12SSA"
+			(at 82.55 139.7 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "SWS005-015R12SSA:SWS005015R12SSA"
+			(at 92.71 239.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(property "Datasheet" "https://gct.co/files/drawings/sws005.pdf"
+			(at 92.71 339.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(property "Description" "6.60mm x 2.75mm x 1.40mm Surface Mount Slide Switch"
+			(at 68.58 144.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Height" "1.6"
+			(at 92.71 539.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(property "Mouser Part Number" "640-SWS005-015R12SSA"
+			(at 92.71 639.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(property "Mouser Price/Stock" ""
+			(at 92.71 739.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(property "Manufacturer_Name" "GCT (GLOBAL CONNECTOR TECHNOLOGY)"
+			(at 92.71 839.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(property "Manufacturer_Part_Number" "SWS005-015R12SSA"
+			(at 92.71 939.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "2"
+			(uuid "c15463cd-6764-4220-950b-789f4686ef8c")
+		)
+		(pin "4"
+			(uuid "55945ad0-ad6b-46cf-b0c2-c80798ced861")
+		)
+		(pin "1"
+			(uuid "4cbfa4ac-51ad-4eb9-9557-2f7c30597503")
+		)
+		(pin "3"
+			(uuid "ad650f84-96ad-4379-b2ac-d89cfbc05016")
+		)
+		(pin "6"
+			(uuid "6d677d98-443b-49e6-a061-7223b3161521")
+		)
+		(pin "5"
+			(uuid "67bc2668-59d1-4231-9506-273565863313")
+		)
+		(pin "7"
+			(uuid "1e344c2f-045b-4783-a287-3940c981f330")
+		)
+		(instances
+			(project "shoe_mcu"
+				(path "/b49aee96-6ca0-44b7-9377-bbbe73b592fa"
+					(reference "S1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Device:C")
 		(at 215.9 50.8 0)
 		(unit 1)
@@ -4189,6 +4512,17 @@
 			)
 		)
 		(property "Description" "Unpolarized capacitor"
+			(at 215.9 50.8 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Mouser Part Number" "791-0603B274K250CT"
 			(at 215.9 50.8 0)
 			(hide yes)
 			(show_name no)
@@ -4281,6 +4615,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "603-AC0603DR-076K8L"
+			(at 205.74 31.75 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "d6070403-4035-4e89-9e3a-2c36ec4f2936")
 		)
@@ -4298,7 +4643,7 @@
 	)
 	(symbol
 		(lib_id "power:GND")
-		(at 46.99 146.05 0)
+		(at 59.69 172.72 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -4309,7 +4654,7 @@
 		(fields_autoplaced yes)
 		(uuid "4441b890-389e-44eb-a328-bae2b286f6f2")
 		(property "Reference" "#PWR06"
-			(at 46.99 152.4 0)
+			(at 59.69 179.07 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4320,7 +4665,7 @@
 			)
 		)
 		(property "Value" "GND"
-			(at 46.99 151.13 0)
+			(at 59.69 177.8 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4330,7 +4675,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 46.99 146.05 0)
+			(at 59.69 172.72 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4341,7 +4686,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 46.99 146.05 0)
+			(at 59.69 172.72 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4352,7 +4697,7 @@
 			)
 		)
 		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
-			(at 46.99 146.05 0)
+			(at 59.69 172.72 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4484,7 +4829,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Connector_JST:JST_GH_SM04B-GHS-TB_1x04-1MP_P1.25mm_Horizontal"
+		(property "Footprint" "Connector_Molex:Molex_PicoBlade_53261-0471_1x04-1MP_P1.25mm_Horizontal"
 			(at 173.99 74.93 0)
 			(hide yes)
 			(show_name no)
@@ -4507,6 +4852,17 @@
 			)
 		)
 		(property "Description" "Generic connector, single row, 01x04, script generated"
+			(at 173.99 74.93 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Mouser Part Number" "538-53261-0471"
 			(at 173.99 74.93 0)
 			(hide yes)
 			(show_name no)
@@ -4605,6 +4961,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "791-0603B274K250CT"
+			(at 215.9 31.75 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "f9158d15-25a2-449f-98ce-4d4a3fbc0b0d")
 		)
@@ -4687,6 +5054,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "581-KGM15CR51E106KT"
+			(at 257.81 138.43 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "1"
 			(uuid "085b5c38-957c-4c20-b26f-edcfc7ed7df3")
 		)
@@ -4704,7 +5082,7 @@
 	)
 	(symbol
 		(lib_id "Device:Battery_Cell")
-		(at 46.99 140.97 0)
+		(at 59.69 167.64 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -4715,7 +5093,7 @@
 		(fields_autoplaced yes)
 		(uuid "6207c80e-f298-4e25-9df5-f67e85e7c124")
 		(property "Reference" "BT1"
-			(at 50.8 137.8584 0)
+			(at 63.5 164.5284 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4726,7 +5104,7 @@
 			)
 		)
 		(property "Value" "Battery_Cell"
-			(at 50.8 140.3984 0)
+			(at 63.5 167.0684 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4736,8 +5114,8 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Connector_JST:JST_GH_SM02B-GHS-TB_1x02-1MP_P1.25mm_Horizontal"
-			(at 46.99 139.446 90)
+		(property "Footprint" "Connector_Molex:Molex_PicoBlade_53261-0271_1x02-1MP_P1.25mm_Horizontal"
+			(at 59.69 166.116 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4748,7 +5126,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 46.99 139.446 90)
+			(at 59.69 166.116 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4759,7 +5137,7 @@
 			)
 		)
 		(property "Description" "Single-cell battery"
-			(at 46.99 140.97 0)
+			(at 59.69 167.64 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4770,7 +5148,7 @@
 			)
 		)
 		(property "Sim.Device" "V"
-			(at 46.99 140.97 0)
+			(at 59.69 167.64 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4781,7 +5159,7 @@
 			)
 		)
 		(property "Sim.Type" "DC"
-			(at 46.99 140.97 0)
+			(at 59.69 167.64 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4792,7 +5170,18 @@
 			)
 		)
 		(property "Sim.Pins" "1=+ 2=-"
-			(at 46.99 140.97 0)
+			(at 59.69 167.64 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Mouser Part Number" "538-53261-0271"
+			(at 59.69 167.64 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4962,6 +5351,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "511-LIS2DUXS12TR"
+			(at 166.37 121.92 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "4"
 			(uuid "6521aa4c-48a8-4469-881b-12fe459687fe")
 		)
@@ -5074,6 +5474,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "652-CR0603AFX1002EAS"
+			(at 139.7 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "7a9e60c0-ceb1-40bd-97a6-e5b490e6dc6f")
 		)
@@ -5146,6 +5557,17 @@
 			)
 		)
 		(property "Description" "Resistor"
+			(at 205.74 50.8 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Mouser Part Number" "603-AC0603DR-076K8L"
 			(at 205.74 50.8 0)
 			(hide yes)
 			(show_name no)
@@ -5244,6 +5666,84 @@
 			(project "shoe_mcu"
 				(path "/b49aee96-6ca0-44b7-9377-bbbe73b592fa"
 					(reference "#PWR03")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 67.31 154.94 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "a12eb087-9942-4084-b536-ad0bc283ef7b")
+		(property "Reference" "#PWR08"
+			(at 67.31 161.29 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 67.31 160.02 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 67.31 154.94 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 67.31 154.94 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 67.31 154.94 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "901f3bb9-45ba-4938-a386-1d9358f37640")
+		)
+		(instances
+			(project "shoe_mcu"
+				(path "/b49aee96-6ca0-44b7-9377-bbbe73b592fa"
+					(reference "#PWR08")
 					(unit 1)
 				)
 			)
@@ -5494,6 +5994,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "603-CC603KRX7R8BB104"
+			(at 243.84 138.43 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "c1a76d07-fb7d-4c66-ae4b-2bcbc739d36a")
 		)
@@ -5504,6 +6015,84 @@
 			(project "shoe_mcu"
 				(path "/b49aee96-6ca0-44b7-9377-bbbe73b592fa"
 					(reference "C1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 99.06 153.67 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "a9a8b096-58e6-4bed-b76e-70b48c2cd488")
+		(property "Reference" "#PWR07"
+			(at 99.06 160.02 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 99.06 158.75 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 99.06 153.67 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 99.06 153.67 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 99.06 153.67 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "c68b1b95-78fb-4d64-97d9-cbf45d5e10b9")
+		)
+		(instances
+			(project "shoe_mcu"
+				(path "/b49aee96-6ca0-44b7-9377-bbbe73b592fa"
+					(reference "#PWR07")
 					(unit 1)
 				)
 			)
@@ -5654,6 +6243,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "603-AC0603DR-076K8L"
+			(at 205.74 69.85 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "d669aab0-d6e0-42b9-94b0-4cdd7a72d767")
 		)
@@ -5726,6 +6326,17 @@
 			)
 		)
 		(property "Description" "Unpolarized capacitor"
+			(at 215.9 69.85 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Mouser Part Number" "791-0603B274K250CT"
 			(at 215.9 69.85 0)
 			(hide yes)
 			(show_name no)
@@ -5818,6 +6429,17 @@
 				)
 			)
 		)
+		(property "Mouser Part Number" "652-CR0603AFX1002EAS"
+			(at 160.02 115.57 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "31a535e6-adcf-4b77-a733-f7094a402112")
 		)
@@ -5828,89 +6450,6 @@
 			(project "shoe_mcu"
 				(path "/b49aee96-6ca0-44b7-9377-bbbe73b592fa"
 					(reference "R2")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "Switch:SW_SPDT_321")
-		(at 57.15 130.81 180)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(fields_autoplaced yes)
-		(uuid "f24600b4-0a30-4a40-9b8c-84d1855d72c2")
-		(property "Reference" "SW1"
-			(at 57.15 121.92 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Value" "SW_SPDT_321"
-			(at 57.15 124.46 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" "Button_Switch_SMD:SW_DIP_SPSTx01_Slide_Copal_CHS-01B_W7.62mm_P1.27mm"
-			(at 57.15 120.65 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Datasheet" ""
-			(at 57.15 123.19 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Description" "Switch, single pole double throw"
-			(at 57.15 130.81 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(pin "3"
-			(uuid "95412bd5-b07e-4a97-9f38-2ef579eae19c")
-		)
-		(pin "1"
-			(uuid "3051c909-5cbb-4120-9736-fc4e36412c09")
-		)
-		(pin "2"
-			(uuid "79c46ecd-495f-430e-b7e2-1ffcb1d6a4bb")
-		)
-		(instances
-			(project "shoe_mcu"
-				(path "/b49aee96-6ca0-44b7-9377-bbbe73b592fa"
-					(reference "SW1")
 					(unit 1)
 				)
 			)
