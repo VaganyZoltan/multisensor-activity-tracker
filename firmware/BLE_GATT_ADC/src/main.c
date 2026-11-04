@@ -1,5 +1,8 @@
 /*
- * Toggle LEDs using buttons and transfer the state of the LEDs to the connected device using GATT services.
+ * Reads 4 analog inputs and sends the data through BLE GATT service with the identification of the shoe (L or R)
+ *
+ * Packet size (matching the previously wrtitten client software requirements): 9 bytes
+ * (1 byte: ID of the shoe, 2 bytes / analog channel data)
  */
 
 #include <ble_gap.h>
@@ -21,28 +24,46 @@
 #include <hal/nrf_saadc.h>
 
 #include <zephyr/irq.h>
-
 #include <bm/bm_timer.h>
-
 #include <board-config.h>
 
 
+// Shoe side ID (L or R)
+#define SIDE 'L'
+
+// 3 real sensors are implemented, 1 data is a placeholder for the older sotware needs
+// The new client software will only need 3 pressure datas
 #define CHANNELS 3
 #define SAMPLES_IN_BUFFER CHANNELS
-#define ADC_IRQ_PRIORITY 4
 
+// "ADC finished reading" interrupt priority
+// BLE soft device related calls must be higher priority
+#define ADC_IRQ_PRIORITY 5
 
+// Buffer for the ADC channels
 static nrf_saadc_value_t m_buffer[SAMPLES_IN_BUFFER];
+
+// Timer instance
 static struct bm_timer sample_timer;
 
-typedef struct __attribute__((packed)) send_data{
-				char side;
-				uint16_t sens_new[4];
-			} send_data;
+// BLE data structure definition
+// __attribute__((packed)) for the 9 byte data length (else it would be 10 bytes because auto padding)
+typedef struct __attribute__((packed)) send_data {
+	char side; // Shoe ID (L or R).
+	uint16_t sens_val[4]; // Sensor values (4 ch)
+} send_data;
 
+// Initialize radio enable and antenna select pins on board
+void rf_init(void)
+{
+	nrf_gpio_cfg_output(RF_SEL);
+	nrf_gpio_cfg_output(RF_EN);
 
-LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL);
+	nrf_gpio_pin_write(RF_SEL, RF_INT);
+	nrf_gpio_pin_write(RF_EN, RF_ENABLE);
+}
 
+LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL); /* Configure logging */
 BLE_ADV_DEF(ble_adv); /* BLE advertising instance */
 
 // Custom UUIDs
@@ -53,7 +74,7 @@ const ble_uuid_t serv_uuid = {
 	.type = BLE_UUID_TYPE_BLE,
 };
 
-// LED characteristic
+// Sensor characteristic
 const ble_uuid_t sens_uuid = {
 	.uuid = 0x1524,
 	.type = BLE_UUID_TYPE_BLE,
@@ -64,49 +85,49 @@ static uint16_t serv_handle;
 static ble_gatts_char_handles_t sens_handle;
 
 // Init user data
-const send_data sens_state = {
-	.side = 'R',
-	.sens_new[0] = 0,
-	.sens_new[1] = 0,
-	.sens_new[2] = 0,
-	.sens_new[3] = 0,
+const send_data sens_init = {
+	.side = SIDE,
+	.sens_val[0] = 0,
+	.sens_val[1] = 0,
+	.sens_val[2] = 0,
+	.sens_val[3] = 0,
 };
 
-// LED characteristic and descpriptor attributes
+// Sensor characteristic and descriptor attributes
 const ble_gatts_attr_md_t char_atr = {
-		.read_perm = { // Read permission, no security needed
-			.sm = 1,
-			.lv = 1,
-		},
-		.vloc = BLE_GATTS_VLOC_STACK, // User data location
-	};
+	.read_perm = { // Read permission, no security needed
+		.sm = 1,
+		.lv = 1,
+	},
+	.vloc = BLE_GATTS_VLOC_STACK, // User data location
+};
 
-// LED charcteristic parameters
+// Sensor characteristic parameters
 static ble_gatts_attr_t sens_data = {
 	.p_uuid = &sens_uuid,
 	.p_attr_md = &char_atr,
-	.init_len = 9,
+	.init_len = 9, // 9 byte data length
 	.max_len = 9,
-	.p_value = &sens_state, // init user data
+	.p_value = &sens_init, // init user data
 };
 
 // LED descriptor value
 const uint8_t sens_char_name[] = "Sensor Status";
 
-// CCCD attributes (for notifications), should be writeable (client subscibing for notification)
+// CCCD attributes (for notifications), should be writeable (client subscribing for notification)
 const ble_gatts_attr_md_t cccd_atr = {
-		.read_perm = {
-			.sm = 1,
-			.lv = 1,
-		},
-		.write_perm = {
-			.sm = 1,
-			.lv = 1,
-		},
-		.vloc = BLE_GATTS_VLOC_STACK,
-	};
+	.read_perm = {
+		.sm = 1,
+		.lv = 1,
+	},
+	.write_perm = {
+		.sm = 1,
+		.lv = 1,
+	},
+	.vloc = BLE_GATTS_VLOC_STACK,
+};
 
-// LED characteristic metadata including descriptor
+// Sens characteristic metadata including descriptor
 const ble_gatts_char_md_t sens_md = {
 	.char_props = { // Enable read and notify operations
 		.read = 1,
@@ -120,20 +141,25 @@ const ble_gatts_char_md_t sens_md = {
 };
 
 // Init custom GATT service and characteristic using data structures above
-uint32_t custom_gatt_init(void){
+uint32_t custom_gatt_init(void)
+{
 	uint32_t err = sd_ble_gatts_service_add(BLE_GATTS_SRVC_TYPE_PRIMARY, &serv_uuid, &serv_handle);
-	if(err)
+	if(err) {
 		return err;
+	}
 
 	err = sd_ble_gatts_characteristic_add(serv_handle, &sens_md, &sens_data, &sens_handle);
+	if(err) {
+		return err;
+	}
 
-	return err;
+	return 0;
 }
 
-
+// BLE connection handle
 static uint16_t conn_handle = BLE_CONN_HANDLE_INVALID;
 
-
+// BLE event manager
 static void on_ble_evt(const ble_evt_t *evt, void *ctx)
 {
 	uint32_t nrf_err;
@@ -181,8 +207,10 @@ static void on_ble_evt(const ble_evt_t *evt, void *ctx)
 	}
 }
 
+// BLE macro
 NRF_SDH_BLE_OBSERVER(sdh_ble, on_ble_evt, NULL, USER_LOW);
 
+// BLE adv event error handler
 static void ble_adv_evt_handler(struct ble_adv *adv, const struct ble_adv_evt *adv_evt)
 {
 	switch (adv_evt->evt_type) {
@@ -194,115 +222,135 @@ static void ble_adv_evt_handler(struct ble_adv *adv, const struct ble_adv_evt *a
 	}
 }
 
+// Update BLE data
 void data_update(nrfx_saadc_evt_t const *p_event)
 {
-    if(p_event->type == NRFX_SAADC_EVT_DONE)
-    {
-            nrf_saadc_value_t *p_data = p_event->data.done.p_buffer;
+    if(p_event->type == NRFX_SAADC_EVT_DONE) {
+		uint32_t err;
 
-            uint16_t val_ain1 = (p_data[0] < 0) ? 0 : (uint16_t)p_data[0];
-        	uint16_t val_ain2 = (p_data[1] < 0) ? 0 : (uint16_t)p_data[1];
-        	uint16_t val_ain3 = (p_data[2] < 0) ? 0 : (uint16_t)p_data[2];
+        nrf_saadc_value_t *p_data = p_event->data.done.p_buffer;
+            
+		send_data new_values = {
+			.side = SIDE,
+			.sens_val[0] = (p_data[0] < 0) ? 0 : (uint16_t)p_data[0],
+			.sens_val[1] = (p_data[1] < 0) ? 0 : (uint16_t)p_data[1],
+			.sens_val[2] = (p_data[2] < 0) ? 0 : (uint16_t)p_data[2],
+			.sens_val[3] = 42,
+		};
 
-            LOG_INF("Values: %d, %d, %d", val_ain1, val_ain2, val_ain3);
-			
+		// Logging new data directly
+		LOG_INF("Values: %d, %d, %d", p_data[0], p_data[1], p_data[2]);
 
-			send_data galambposta = {
-				.side = 'R',
-				.sens_new[0] = val_ain1,
-				.sens_new[1] = val_ain2,
-				.sens_new[2] = val_ain3,
-				.sens_new[3] = 42,
-			};
+        // BLE GATT data structure encapsulating the new measurement values
+        ble_gatts_value_t new_data = {
+            .len     = sizeof(new_values),
+            .offset  = 0,
+            .p_value = &new_values,
+        };
 
-            // BLE adat frissítése és küldése
-            ble_gatts_value_t new_data = {
-                .len     = sizeof(galambposta),
-                .offset  = 0,
-                .p_value = &galambposta,
+		// Send data structure to GATT server for read operations
+        sd_ble_gatts_value_set(BLE_CONN_HANDLE_INVALID, sens_handle.value_handle, &new_data);
+		if (err) {
+			LOG_ERR("GATT value set error: %#x", err);
+		}
+
+		// If connection is valid, prepare data for notification
+        if (conn_handle != BLE_CONN_HANDLE_INVALID) {
+            uint16_t notif_len = sizeof(new_values);
+
+			// Notification data structure with the new measurement values
+            ble_gatts_hvx_params_t new_notif = {
+                .handle = sens_handle.value_handle,
+                .type   = BLE_GATT_HVX_NOTIFICATION,
+                .offset = 0,
+                .p_len  = &notif_len,
+                .p_data = &new_values,
             };
-            sd_ble_gatts_value_set(BLE_CONN_HANDLE_INVALID, sens_handle.value_handle, &new_data);
 
-            if (conn_handle != BLE_CONN_HANDLE_INVALID) {
-                uint16_t notif_len = sizeof(galambposta);
-                ble_gatts_hvx_params_t new_notif = {
-                    .handle = sens_handle.value_handle,
-                    .type   = BLE_GATT_HVX_NOTIFICATION,
-                    .offset = 0,
-                    .p_len  = &notif_len,
-                    .p_data = &galambposta,
-                };
-                sd_ble_gatts_hvx(conn_handle, &new_notif);
-            }
+			// Send notification
+            sd_ble_gatts_hvx(conn_handle, &new_notif);
+			if (err) {
+				LOG_ERR("GATT notification error: %#x", err);
+			}
         }
+    }
 }
 
-
-void adc_init(void)
+// ADC configuration function (SAADC: Successive Approximation ADC)
+uint32_t adc_init(void)
 {
-    nrfx_err_t err;
+    uint32_t err;
 
-	// A SAADC hardveres megszakítás közvetlen bekötése szoftveres tábla (SW ISR TABLE) nélkül:
+	// Configuring hardware interrupt for SAADC
     IRQ_DIRECT_CONNECT(NRFX_IRQ_NUMBER_GET(NRF_SAADC), ADC_IRQ_PRIORITY, nrfx_saadc_irq_handler, 0);
 
-    // Innentől jön a saját kódod:
-    // FONTOS: az init-nek számot (pl. 7-et vagy NRFX_SAADC_DEFAULT_CONFIG_IRQ_PRIORITY-t) adj át!
+    // SAADC init with SAADC interrupt priority
     err = nrfx_saadc_init(ADC_IRQ_PRIORITY);
-    if (err != 0) {
-        LOG_ERR("nrfx_saadc_init error: %08x", err);
-    }
+    if (err) {
+        return err;
+	}
 
 	// Channel parameter data structure
-    // Only using the 0. channel
-	// Channel parameter macro for quick setup
+	// Channel parameter macro for quick setup (pin, channel id)
     nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 0);
 	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 1);
 	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN3, 2);
 
-    // Channel config
+    // Channel configs
     err = nrfx_saadc_channel_config(&channel0);
-    if (err != 0) {
-        LOG_ERR("nrfx_saadc_channel0_config error: %08x", err);
-    }
-	err = nrfx_saadc_channel_config(&channel1);
-    if (err != 0) {
-        LOG_ERR("nrfx_saadc_channel1_config error: %08x", err);
-    }
-	err = nrfx_saadc_channel_config(&channel2);
-    if (err != 0) {
-        LOG_ERR("nrfx_saadc_channel2_config error: %08x", err);
-    }
+    if (err) {
+        return err;
+	}
 
+	err = nrfx_saadc_channel_config(&channel1);
+    if (err) {
+        return err;
+	}
+
+	err = nrfx_saadc_channel_config(&channel2);
+    if (err) {
+        return err;
+	}
+
+	// Bitmask for used channels (0, 1, 2)
 	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2);
 
-	// aCTIVATING SIMPLE MODE
-	err = nrfx_saadc_simple_mode_set(channel_mask,
-                                     NRF_SAADC_RESOLUTION_12BIT,
-                                     NRF_SAADC_OVERSAMPLE_16X ,
-                                     data_update);	
-    if (err != 0) {
-        LOG_ERR("nrfx_saadc_advanced_mode_set error: %08x", err);
+	// Activating simple mode in non-blocking manner (this requires the handler function)
+	// 12bit resolution, 16x oversampling
+	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_16X, data_update);
+    if (err) {
+        return err;
     }
 
-
+	return 0;
 }
 
 void sample_timer_handler(void)
 {
-	nrfx_err_t err;
+	uint32_t err;
 
-    // 1. Puffer átadása
+    // Set buffer and its length
     err = nrfx_saadc_buffer_set(m_buffer, SAMPLES_IN_BUFFER);
-    if (err != 0) LOG_ERR("Buffer set error: %08x", err);
+    if (err) {
+		LOG_ERR("Buffer set error: %#x", err);
+	}
 
-    nrfx_saadc_mode_trigger();
+	// Trigger sampling for all channels
+    err = nrfx_saadc_mode_trigger();
+	if (err) {
+		LOG_ERR("ADC triggering error: %#x", err);
+	}
 };
-
 
 int main(void)
 {
 	int err;
 	uint32_t nrf_err;
+
+	// Initialize radio enable and antenna select pins on board
+	rf_init();
+
+	// BLE advertisement config
 	struct ble_adv_config ble_adv_config = {
 		.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG,
 		.evt_handler = ble_adv_evt_handler,
@@ -312,11 +360,12 @@ int main(void)
 		},
 	};
 
+	// BLE Device Information Service config
 	struct ble_dis_config dis_config = {
 		.sec_mode = BLE_DIS_CONFIG_SEC_MODE_DEFAULT,
 	};
 
-	LOG_INF("BLE GATT sample started");
+	LOG_INF("BLE app started");
 
 	err = nrf_sdh_enable_request();
 	if (err) {
@@ -332,7 +381,11 @@ int main(void)
 
 	LOG_INF("Bluetooth enabled");
 
-	adc_init();
+	// Initialize ADC
+	nrf_err = adc_init();
+	if (nrf_err) {
+		LOG_ERR("Failed to initialize ADC: %#x", nrf_err);
+	}
 
 	// Initialize custom GATT service and characteristic
 	nrf_err = custom_gatt_init();
@@ -348,6 +401,7 @@ int main(void)
 
 	LOG_INF("Services initialized");
 
+	// Initialize and start advertisement
 	nrf_err = ble_adv_init(&ble_adv, &ble_adv_config);
 	if (nrf_err) {
 		LOG_ERR("Failed to initialize BLE advertising, nrf_error %#x", nrf_err);
@@ -360,6 +414,7 @@ int main(void)
 
 	LOG_INF("Advertising as %s", CONFIG_BLE_ADV_NAME);
 
+	// Initialize and start timer
 	err = bm_timer_init(&sample_timer, BM_TIMER_MODE_REPEATED, sample_timer_handler);
     if (err) {
         LOG_ERR("Timer init failed: %d", err);
@@ -372,6 +427,7 @@ int main(void)
         return err;
     }
 
+	// Main cycle (mostly sleep state, wakes up only for events)
 	while (true) {
 		while (LOG_PROCESS()) {
 		}
