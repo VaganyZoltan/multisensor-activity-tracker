@@ -13,6 +13,7 @@
 #include <bm/softdevice_handler/nrf_sdh_ble.h>
 #include <bm/bluetooth/ble_adv.h>
 #include <bm/bluetooth/services/ble_lbs.h>
+#include <bm/bluetooth/services/ble_bas.h>
 #include <bm/bluetooth/services/ble_dis.h>
 #include <bm/bm_buttons.h>
 
@@ -33,18 +34,25 @@
 
 // 3 real sensors are implemented, 1 data is a placeholder for the older sotware needs
 // The new client software will only need 3 pressure datas
-#define CHANNELS 3
+// +1 channel for battery measurement
+#define CHANNELS 4
 #define SAMPLES_IN_BUFFER CHANNELS
 
 // "ADC finished reading" interrupt priority
 // BLE soft device related calls must be higher priority
 #define ADC_IRQ_PRIORITY 5
 
+#define CONFIG_APP_BATTERY_LEVEL_MAX 100
+
 // Buffer for the ADC channels
 static nrf_saadc_value_t m_buffer[SAMPLES_IN_BUFFER];
 
-// Timer instance
+// Battery measurement enable
+static bool battery_measurement_active = true;
+
+// Timer instances
 static struct bm_timer sample_timer;
+static struct bm_timer battery_timer;
 
 // BLE data structure definition
 // __attribute__((packed)) for the 9 byte data length (else it would be 10 bytes because auto padding)
@@ -63,8 +71,16 @@ void rf_init(void)
 	nrf_gpio_pin_write(RF_EN, RF_ENABLE);
 }
 
+void battery_meas_init(void)
+{
+	nrf_gpio_cfg_output(VBAT_EN);
+
+	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
+}
+
 LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL); /* Configure logging */
 BLE_ADV_DEF(ble_adv); /* BLE advertising instance */
+BLE_BAS_DEF(ble_bas); /* BLE battery service instance */
 
 // Custom UUIDs
 
@@ -111,7 +127,7 @@ static ble_gatts_attr_t sens_data = {
 	.p_value = &sens_init, // init user data
 };
 
-// LED descriptor value
+// Sensor descriptor value
 const uint8_t sens_char_name[] = "Sensor Status";
 
 // CCCD attributes (for notifications), should be writeable (client subscribing for notification)
@@ -222,6 +238,22 @@ static void ble_adv_evt_handler(struct ble_adv *adv, const struct ble_adv_evt *a
 	}
 }
 
+static void ble_bas_evt_handler(struct ble_bas *bas, const struct ble_bas_evt *evt)
+{
+	switch (evt->evt_type) {
+	case BLE_BAS_EVT_NOTIFICATION_ENABLED:
+		/* ignore */
+		break;
+
+	case BLE_BAS_EVT_NOTIFICATION_DISABLED:
+		/* ignore */
+		break;
+
+	default:
+		break;
+	}
+}
+
 // Update BLE data
 void data_update(nrfx_saadc_evt_t const *p_event)
 {
@@ -249,7 +281,7 @@ void data_update(nrfx_saadc_evt_t const *p_event)
         };
 
 		// Send data structure to GATT server for read operations
-        sd_ble_gatts_value_set(BLE_CONN_HANDLE_INVALID, sens_handle.value_handle, &new_data);
+        err = sd_ble_gatts_value_set(BLE_CONN_HANDLE_INVALID, sens_handle.value_handle, &new_data);
 		if (err) {
 			LOG_ERR("GATT value set error: %#x", err);
 		}
@@ -268,12 +300,40 @@ void data_update(nrfx_saadc_evt_t const *p_event)
             };
 
 			// Send notification
-            sd_ble_gatts_hvx(conn_handle, &new_notif);
+            err = sd_ble_gatts_hvx(conn_handle, &new_notif);
 			if (err) {
 				LOG_ERR("GATT notification error: %#x", err);
 			}
         }
+
+		if (battery_measurement_active) {
+			uint32_t batt_level = 0;
+            if (p_data[3] >= 3000) {
+                batt_level = 100;
+            } else if (p_data[3] <= 2200) {
+                batt_level = 0;
+            } else {
+                batt_level = (uint32_t)(((p_data[3] - 2200) * 100) / (3000 - 2200));
+            }
+
+			err = ble_bas_battery_level_update(&ble_bas, conn_handle, batt_level);
+			if (err) {
+			/* Ignore if not in a connection or notifications disabled in CCCD. */
+				if (err != NRF_ERROR_NOT_FOUND && err != NRF_ERROR_INVALID_STATE) {
+					LOG_ERR("Failed to update battery level, nrf_error %#x", err);
+				}
+			}
+
+			nrf_gpio_pin_write(VBAT_EN, BAT_READ_DIS);
+			battery_measurement_active = false;
+		}
     }
+}
+
+void battery_timeout_handler (void)
+{
+	battery_measurement_active = true;
+	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
 }
 
 // ADC configuration function (SAADC: Successive Approximation ADC)
@@ -295,6 +355,7 @@ uint32_t adc_init(void)
     nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 0);
 	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 1);
 	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN3, 2);
+	nrfx_saadc_channel_t channel3 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN7, 3);
 
     // Channel configs
     err = nrfx_saadc_channel_config(&channel0);
@@ -312,8 +373,13 @@ uint32_t adc_init(void)
         return err;
 	}
 
+	err = nrfx_saadc_channel_config(&channel3);
+    if (err) {
+        return err;
+	}
+
 	// Bitmask for used channels (0, 1, 2)
-	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2);
+	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2) | (1UL << 3);
 
 	// Activating simple mode in non-blocking manner (this requires the handler function)
 	// 12bit resolution, 16x oversampling
@@ -350,6 +416,8 @@ int main(void)
 	// Initialize radio enable and antenna select pins on board
 	rf_init();
 
+	battery_meas_init();
+
 	// BLE advertisement config
 	struct ble_adv_config ble_adv_config = {
 		.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG,
@@ -363,6 +431,13 @@ int main(void)
 	// BLE Device Information Service config
 	struct ble_dis_config dis_config = {
 		.sec_mode = BLE_DIS_CONFIG_SEC_MODE_DEFAULT,
+	};
+
+	struct ble_bas_config bas_cfg = {
+		.evt_handler = ble_bas_evt_handler,
+		.can_notify = true,
+		.battery_level = CONFIG_APP_BATTERY_LEVEL_MAX,
+		.sec_mode = BLE_BAS_CONFIG_SEC_MODE_DEFAULT,
 	};
 
 	LOG_INF("BLE app started");
@@ -399,6 +474,11 @@ int main(void)
 		LOG_ERR("Failed to initialize device information service, nrf_error %#x", nrf_err);
 	}
 
+	nrf_err = ble_bas_init(&ble_bas, &bas_cfg);
+	if (nrf_err) {
+		LOG_ERR("Failed to initialize battery service, nrf_error %#x", nrf_err);
+	}
+
 	LOG_INF("Services initialized");
 
 	// Initialize and start advertisement
@@ -421,7 +501,19 @@ int main(void)
         return err;
     }
 
+	err = bm_timer_init(&battery_timer, BM_TIMER_MODE_REPEATED, battery_timeout_handler);
+    if (err) {
+        LOG_ERR("Timer init failed: %d", err);
+        return err;
+    }
+
     err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(500), NULL);
+    if (err) {
+        LOG_ERR("Timer start failed: %d", err);
+        return err;
+    }
+
+	err = bm_timer_start(&battery_timer, BM_TIMER_MS_TO_TICKS(60000), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
         return err;
