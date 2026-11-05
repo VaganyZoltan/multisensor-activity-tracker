@@ -1,5 +1,6 @@
 .vscode/
 build*/
+save_files/
 
 # --- KiCad szűrők ---
 *.kicad_prl
