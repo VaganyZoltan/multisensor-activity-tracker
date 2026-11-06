@@ -1,0 +1,10 @@
+board:
+  name: bm_xiao_nrf54l15
+  full_name: Bare Metal XIAO nRF54L15
+  vendor: nordic
+  socs:
+    - name: nrf54l15
+      variants:
+        - name: s115_softdevice
+          cpucluster: cpuapp
+          
