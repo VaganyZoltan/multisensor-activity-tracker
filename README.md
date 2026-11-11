@@ -1,12 +1,23 @@
-# Sensor-fusion based sportstracking system development
-## Thesis
-/*Written by: Zoltán Vágány, Consultant: dr. Balázs Matolcsy*/
+# Sensor-Fusion Based Sports Tracking System
 
-This source code is made for the thesis mentioned above.
+*Author: Zoltán Vágány | Consultant: Dr. Balázs Matolcsy*
 
-### Contents:
-- Schematic, layout and 3D desing for the PCB.
-- Firmware for the MCUs that collect and send data.
-- Client software that connects to the two MCUs while logging and displaying the measured values.
-    - Old WEB based client software made for the previous prototype version.
-    - New Android based client software for convenient monitoring and showing calculated values from the raw measurements too.
+This repository contains the complete hardware design files, firmware, and client applications developed for my bachelor thesis project of the same name. 
+
+The system is designed to collect, wirelessly transmit, and process sensor data to monitor and analyze sports activities.
+
+## Project Structure
+
+The repository is divided into three main components:
+
+* **Hardware:** 
+  Includes the complete schematic, PCB layout, and 3D design files for the custom board.
+* **Firmware:** 
+  Source code for the microcontrollers (MCUs) responsible for real-time data collection, preprocessing, and transmission.
+* **Client Software:** 
+  * **Android Application (New):** The primary mobile client for convenient real-time monitoring. It logs raw data and displays calculated metrics (e.g., foot pressure distribution) on the go.
+  * **Web Client (Legacy):** An older web-based dashboard created for the previous prototype version.
+
+## About the Project
+
+The primary design goal for the embedded device is to achieve ultra-low power consumption while maintaining reliable data transmission. The system is built around the nRF54L15 SoC, paired with three piezoresistive force sensors positioned at diagnostically significant points under the foot. Additionally, it integrates a LIS2DUXS12 accelerometer to capture detailed kinematic data, enabling advanced sensor fusion.
