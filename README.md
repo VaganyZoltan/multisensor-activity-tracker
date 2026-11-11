@@ -13,7 +13,7 @@ The repository is divided into three main components:
 * **Hardware:** 
   Includes the complete schematic, PCB layout, and 3D design files for the custom board.
 * **Firmware:** 
-  Source code for the microcontrollers (MCUs) responsible for real-time data collection, preprocessing, and transmission.
+  Source code for the microcontrollers responsible for real-time data collection, preprocessing, and transmission.
 * **Client Software:** 
   * **Android Application (New):** The primary mobile client for convenient real-time monitoring. It logs raw data and displays calculated metrics (e.g., foot pressure distribution) on the go.
   * **Web Client (Legacy):** An older web-based dashboard created for the previous prototype version.
