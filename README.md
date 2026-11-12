@@ -13,14 +13,14 @@ The system is designed to collect, wirelessly transmit, and process sensor data 
 
 The repository is divided into four main components:
 
-* **Hardware:** 
+* **hardware/:** 
   Includes the complete schematic, PCB layout, and 3D design files for the custom board.
-* **Board configuration:** 
+* **board_config/:** 
   Header files and other dependencies for the Seeed Studio Xiao nRF54L15, reworked for the bare metal firmware.
-* **Firmware:** 
+* **firmware/:** 
   Source code for the nRF54 based microcontrollers responsible for real-time data collection, preprocessing, and transmission. This also contains the configuration of the LIS2DUXS12 IMU.
-* **Client Software:** 
-  Android application for convenient real-time monitoring. It logs raw data and displays calculated metrics (e.g., foot pressure distribution) on the go.
+* **client/:** 
+  Android client application for convenient real-time monitoring. It logs raw data and displays calculated metrics (e.g., foot pressure distribution) on the go.
 
 
 ## About the Project
