@@ -1,4 +1,7 @@
-# Sensor-Fusion Based Sports Tracking System
+# Sensor-Fusion Based Sportstracking System
+
+![BME VIK](https://img.shields.io/badge/BME-VIK-9D1C26?style=flat-square)
+![BSc Thesis](https://img.shields.io/badge/BSc_Thesis-2026-blue?style=flat-square)
 
 *Author: Zoltán Vágány | Advisor: Dr. Balázs Matolcsy*
 
@@ -13,7 +16,7 @@ The repository is divided into four main components:
 * **Hardware:** 
   Includes the complete schematic, PCB layout, and 3D design files for the custom board.
 * **Board configuration:** 
-  Header files and other dependencies for the Seed Studio Xiao nRF54L15, reworked for the bare metal firmware.
+  Header files and other dependencies for the Seeed Studio Xiao nRF54L15, reworked for the bare metal firmware.
 * **Firmware:** 
   Source code for the nRF54 based microcontrollers responsible for real-time data collection, preprocessing, and transmission. This also contains the configuration of the LIS2DUXS12 IMU.
 * **Client Software:** 
