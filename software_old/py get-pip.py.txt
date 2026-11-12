@@ -1,3 +1,0 @@
-py get-pip.py
-py -m  pip install websockets
-py -m  pip install bleak
