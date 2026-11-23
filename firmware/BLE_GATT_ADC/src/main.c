@@ -29,7 +29,7 @@
 
 
 // Shoe side ID (L or R)
-#define SIDE 'L'
+#define SIDE 'R'
 
 // 3 real sensors are implemented, 1 data field is a placeholder for the older software's needs
 // The new client software will only need 3 pressure values
