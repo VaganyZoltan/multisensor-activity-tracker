@@ -5,7 +5,7 @@
 
 *Author: Zoltán Vágány | Advisor: Dr. Balázs Matolcsy*
 
-This repository contains the complete hardware design and custom board config files, the firmware and also the client application developed for my bachelor thesis project of the same name.
+This repository contains the hardware design, board configuration files, firmware and client application developed for my bachelor's thesis of the same name.
 
 The system is designed to collect, wirelessly transmit, and process sensor data to monitor and analyze sports activities.
 
@@ -14,13 +14,13 @@ The system is designed to collect, wirelessly transmit, and process sensor data 
 The repository is divided into four main components:
 
 * **hardware/:** 
-  Includes the complete schematic, PCB layout, and 3D design files for the custom board.
+  Complete schematic, PCB layout, 3D models and manufacturing files (Gerber, drill, BOM) for the custom board.
 * **board_config/:** 
-  Header files and other dependencies for the Seeed Studio Xiao nRF54L15, reworked for the bare metal firmware.
+  Header files and other dependencies for the Seeed Studio XIAO nRF54L15, adapted for the bare-metal firmware.
 * **firmware/:** 
-  Source code for the nRF54 based microcontrollers responsible for real-time data collection, preprocessing, and transmission. This also contains the configuration of the LIS2DUXS12 IMU.
+  Source code for the nRF54-based microcontrollers responsible for real-time data collection, preprocessing and transmission. It also contains the configuration of the LIS2DUXS12 accelerometer.
 * **client/:** 
-  Android client application for convenient real-time monitoring. It logs raw data and displays calculated metrics (e.g., foot pressure distribution) on the go.
+  Android client application for convenient real-time monitoring. It logs raw data and displays calculated metrics (e.g., foot pressure distribution).
 
 
 ## About the Project
