@@ -75,6 +75,11 @@ extern "C" {
 #define I2C_SCL NRF_PIN_PORT_TO_PIN_NUMBER(11, 1)
 #endif
 
+/* I2C példány konfiguráció - UART által nem használt domén*/
+#ifndef BOARD_APP_TWIM_INST
+#define BOARD_APP_TWIM_INST NRF_TWIM22
+#endif
+
 /* I2C1 (Belső IMU felé) */
 #ifndef I2C1_SDA
 #define I2C1_SDA NRF_PIN_PORT_TO_PIN_NUMBER(4, 0)
