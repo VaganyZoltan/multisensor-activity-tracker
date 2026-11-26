@@ -270,17 +270,19 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 		// Read buffer
         nrf_saadc_value_t *p_data = p_event->data.done.p_buffer;
             
-		// Eliminate negative values from measured values
+		// Subtract measured value from the maximum 12 bit value available (4095) to get the correct pressure value
+		//correction for DC offset in the ADC, as the sensor outputs a voltage that is not 4095 when no pressure is applied
+
 		send_data new_values = {
 			.side = SIDE,
-			.sens_val[0] = (p_data[0] < 0) ? 0 : (uint16_t)p_data[0],
-			.sens_val[1] = (p_data[1] < 0) ? 0 : (uint16_t)p_data[1],
-			.sens_val[2] = (p_data[2] < 0) ? 0 : (uint16_t)p_data[2],
+			.sens_val[0] = 4092 - (uint16_t)p_data[0],
+			.sens_val[1] = 4092 - (uint16_t)p_data[1],
+			.sens_val[2] = 4092 - (uint16_t)p_data[2],
 			.sens_val[3] = 42,
 		};
 
 		// Logging new data directly for development - can be turned off later
-		LOG_INF("Values: %d, %d, %d", p_data[0], p_data[1], p_data[2]);
+		LOG_INF("Values: %d, %d, %d", new_values.sens_val[0], new_values.sens_val[1], new_values.sens_val[2]);
 
         // BLE GATT data structure encapsulating the new measurement values
         ble_gatts_value_t new_data = {
@@ -358,9 +360,9 @@ uint32_t adc_init(void)
 
 	// Channel parameter data structure
 	// Channel parameter macro for quick setup (pin, channel id)
-    nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 0);
-	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 1);
-	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN3, 2);
+    nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN0, 0);
+	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 1);
+	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 2);
 	// Battery voltage measurement
 	nrfx_saadc_channel_t channel3 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN7, 3);
 
