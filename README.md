@@ -18,7 +18,7 @@ The repository is divided into four main components:
 * **board_config/:** 
   Header files and other dependencies for the Seeed Studio XIAO nRF54L15, adapted for the bare-metal firmware.
 * **firmware/:** 
-  Source code for the nRF54-based microcontrollers responsible for real-time data collection, preprocessing and transmission. It also contains the configuration of the LIS2DUXS12 accelerometer.
+  Source code for the nRF54-based microcontroller responsible for real-time data collection, preprocessing and transmission. It also contains the configuration of the LIS2DUXS12 accelerometer.
 * **client/:** 
   Android client application for convenient real-time monitoring. It logs raw data and displays calculated metrics (e.g., foot pressure distribution).
 
