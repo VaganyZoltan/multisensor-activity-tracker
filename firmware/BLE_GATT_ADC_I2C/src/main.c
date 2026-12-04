@@ -471,12 +471,14 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 		if (battery_measurement_active) {
 			uint32_t batt_level = 0;
 
-            if (p_data[3] >= 3000) {
+			uint16_t batt_voltage = (uint16_t)p_data[3] << 1; // Battery voltage: measured value x2
+
+            if (batt_voltage >= 3000) {
                 batt_level = 100;
-            } else if (p_data[3] <= 2200) {
+            } else if (batt_voltage <= 2200) {
                 batt_level = 0;
             } else {
-                batt_level = (uint32_t)(((p_data[3] - 2200) * 100) / (3000 - 2200));
+                batt_level = (uint32_t)(((batt_voltage - 2200) * 100) / (3000 - 2200));
             }
 
 			err = ble_bas_battery_level_update(&ble_bas, conn_handle, batt_level);
@@ -526,21 +528,36 @@ void data_send(void)
 
 	// If connection is valid, prepare data for notification
     if (conn_handle != BLE_CONN_HANDLE_INVALID) {
-        uint16_t notif_len = sizeof(new_values);
 
-		// Notification data structure with the new measurement values
-        ble_gatts_hvx_params_t new_notif = {
-            .handle = sens_handle.value_handle,
-            .type   = BLE_GATT_HVX_NOTIFICATION,
-            .offset = 0,
-            .p_len  = &notif_len,
-            .p_data = (uint8_t*) &new_values,
-        };
+		uint8_t cccd[2] = {0};
+		ble_gatts_value_t val = {
+    		.len     = sizeof(cccd),
+    		.offset  = 0,
+    		.p_value = cccd,
+		};
 
-		// Send notification
-        err = sd_ble_gatts_hvx(conn_handle, &new_notif);
-		if (err) {
-			LOG_ERR("GATT notification error: %#x", err);
+		// Get the CCCD value
+		uint32_t err = sd_ble_gatts_value_get(conn_handle, sens_handle.cccd_handle, &val);
+
+		bool notif_enabled = (err == NRF_SUCCESS) && (cccd[0] & BLE_GATT_HVX_NOTIFICATION);
+
+		if (notif_enabled) {
+        	uint16_t notif_len = sizeof(new_values);
+
+			// Notification data structure with the new measurement values
+        	ble_gatts_hvx_params_t new_notif = {
+            	.handle = sens_handle.value_handle,
+            	.type   = BLE_GATT_HVX_NOTIFICATION,
+            	.offset = 0,
+            	.p_len  = &notif_len,
+            	.p_data = (uint8_t*) &new_values,
+        	};
+
+			// Send notification
+        	err = sd_ble_gatts_hvx(conn_handle, &new_notif);
+			if (err) {
+				LOG_ERR("GATT notification error: %#x", err);
+			}
 		}
     }
 }
