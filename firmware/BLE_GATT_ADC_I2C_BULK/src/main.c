@@ -536,7 +536,7 @@ void data_send(void)
 	// LOG_INF("Pressure values: %d, %d, %d", new_values.sens_val[0], new_values.sens_val[1], new_values.sens_val[2]);
 	// LOG_INF("Accelerometer values: X=%d, Y=%d, Z=%d", acc_data_x, acc_data_y, acc_data_z);
 
-	if (in_packet_counter >= 5) {
+	if (in_packet_counter >= 6) {
 		in_packet_counter = 0;
 
 		new_values_bulk.packet_num = packet_counter;
@@ -944,7 +944,7 @@ int main(void)
 	}
 
 	// Fast timer for ADC measurement triggering
-    err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(500), NULL);
+    err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(1000), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
         return err;
