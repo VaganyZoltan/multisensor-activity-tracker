@@ -39,7 +39,6 @@
 // Shoe side ID (L or R)
 #define SIDE 'R'
 
-// 3 real sensors are implemented, 1 data field is a placeholder for the older software's needs
 // The new client software will only need 3 pressure values
 // +1 channel for battery measurement
 #define CHANNELS 4
@@ -235,6 +234,8 @@ static volatile bool battery_measurement_active = true;
 // Timer instances: ADC sampling and enabling battery measurement
 static struct bm_timer sample_timer;
 static struct bm_timer battery_timer;
+static struct bm_timer battery_settle_timer;
+static struct bm_timer led_timer;
 
 // BLE data structure definition
 typedef struct send_data {
@@ -645,6 +646,7 @@ uint32_t adc_init(void)
     nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN0, 0);
 	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 1);
 	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 2);
+
 	// Battery voltage measurement
 	nrfx_saadc_channel_t channel3 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN7, 3);
 
@@ -673,8 +675,8 @@ uint32_t adc_init(void)
 	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2) | (1UL << 3);
 
 	// Activating simple mode in non-blocking manner (this requires the handler function)
-	// 12bit resolution, 16x oversampling
-	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_16X, data_update);
+	// 12bit resolution, 4x oversampling
+	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_4X, data_update);
     if (err) {
         return err;
     }
@@ -704,10 +706,41 @@ void sample_timer_handler(void *context)
 // Enables battery measurement
 void battery_timer_handler(void *context)
 {
+	int err;
+
+	ARG_UNUSED(context);
+	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
+
+	// Start a single-shot timer to allow the battery measurement to settle before reading
+	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(1), NULL);
+    if (err) {
+        LOG_ERR("Timer start failed: %d", err);
+    }
+
+}
+
+static void led_init(void)
+{
+	nrf_gpio_cfg_output(USER_LED);
+}
+
+void status_led_on(void)
+{
+	nrf_gpio_pin_write(USER_LED, BOARD_LED_ACTIVE_STATE);
+}
+
+void status_led_off(void *context)
+{
+	ARG_UNUSED(context);
+	
+	nrf_gpio_pin_write(USER_LED, !BOARD_LED_ACTIVE_STATE);
+}
+
+void battery_settle_timer_handler(void *context)
+{
 	ARG_UNUSED(context);
 
 	battery_measurement_active = true;
-	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
 }
 
 int main(void)
@@ -715,8 +748,12 @@ int main(void)
 	int err;
 	uint32_t nrf_err;
 
+	led_init();
+	status_led_on();
+
 	// Initialize radio enable and antenna select pins on board, enabling the internal antenna
 	rf_init();
+
 
 	// ==== Initialize I2C ====
 
@@ -861,6 +898,18 @@ int main(void)
         return err;
     }
 
+	err = bm_timer_init(&battery_settle_timer, BM_TIMER_MODE_SINGLE_SHOT, battery_settle_timer_handler);
+	if (err) {
+		LOG_ERR("Timer init failed: %d", err);
+		return err;
+	}
+
+	err = bm_timer_init(&led_timer, BM_TIMER_MODE_SINGLE_SHOT, status_led_off);
+	if (err) {
+		LOG_ERR("Timer init failed: %d", err);
+		return err;
+	}
+
 	// Fast timer for ADC measurement triggering
     err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(500), NULL);
     if (err) {
@@ -870,6 +919,12 @@ int main(void)
 
 	// Slow timer for enabling battery measurement
 	err = bm_timer_start(&battery_timer, BM_TIMER_MS_TO_TICKS(60000), NULL);
+    if (err) {
+        LOG_ERR("Timer start failed: %d", err);
+        return err;
+    }
+
+	err = bm_timer_start(&led_timer, BM_TIMER_MS_TO_TICKS(5000), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
         return err;
