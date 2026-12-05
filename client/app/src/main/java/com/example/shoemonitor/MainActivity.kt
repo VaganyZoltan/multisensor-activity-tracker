@@ -38,11 +38,19 @@ private val blePermissions: Array<String> =
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
+/** Asked together with the others, but the app works without it too, only the notification is hidden */
+private val requestedPermissions: Array<String> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        blePermissions + Manifest.permission.POST_NOTIFICATIONS
+    } else {
+        blePermissions
+    }
+
 /** Actions which need the Bluetooth permissions and Bluetooth turned on */
 private enum class BleAction { SCAN, CONNECT_ALL, CONNECT_RIGHT, CONNECT_LEFT }
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: BleViewModel by viewModels()
+    private val controller by lazy { ShoeController.get(this) }
     private val csvViewModel: CsvViewerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +60,7 @@ class MainActivity : ComponentActivity() {
             ShoeMonitorTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     BleApp(
-                        viewModel = viewModel,
+                        controller = controller,
                         csvViewModel = csvViewModel,
                         modifier = Modifier
                             .padding(innerPadding)
@@ -66,13 +74,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        viewModel.stopScan()
+        controller.stopScan()
     }
 }
 
 @Composable
-fun BleApp(viewModel: BleViewModel, csvViewModel: CsvViewerViewModel, modifier: Modifier = Modifier) {
-    val state by viewModel.uiState.collectAsState()
+fun BleApp(controller: ShoeController, csvViewModel: CsvViewerViewModel, modifier: Modifier = Modifier) {
+    val state by controller.uiState.collectAsState()
     val csvState by csvViewModel.state.collectAsState()
     val context = LocalContext.current
 
@@ -80,19 +88,19 @@ fun BleApp(viewModel: BleViewModel, csvViewModel: CsvViewerViewModel, modifier: 
     var pendingAction by rememberSaveable { mutableStateOf(BleAction.CONNECT_ALL) }
 
     fun perform() = when (pendingAction) {
-        BleAction.SCAN -> viewModel.startScan()
-        BleAction.CONNECT_ALL -> viewModel.reconnectAll()
-        BleAction.CONNECT_RIGHT -> viewModel.reconnect(ShoeSide.RIGHT)
-        BleAction.CONNECT_LEFT -> viewModel.reconnect(ShoeSide.LEFT)
+        BleAction.SCAN -> controller.startScan()
+        BleAction.CONNECT_ALL -> controller.reconnectAll()
+        BleAction.CONNECT_RIGHT -> controller.reconnect(ShoeSide.RIGHT)
+        BleAction.CONNECT_LEFT -> controller.reconnect(ShoeSide.LEFT)
     }
 
     val enableBluetoothLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        if (viewModel.isBluetoothEnabled) {
+        if (controller.isBluetoothEnabled) {
             perform()
         } else {
-            viewModel.showMessage("A folytatáshoz kapcsold be a Bluetooth-t")
+            controller.showMessage("A folytatáshoz kapcsold be a Bluetooth-t")
         }
     }
 
@@ -100,58 +108,65 @@ fun BleApp(viewModel: BleViewModel, csvViewModel: CsvViewerViewModel, modifier: 
     fun performIfReady() {
         val locationManager = context.getSystemService(LocationManager::class.java)
         when {
-            !viewModel.isBluetoothEnabled ->
+            !controller.isBluetoothEnabled ->
                 enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
 
             // Before Android 12 a BLE scan returns nothing while location is turned off
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
                 !LocationManagerCompat.isLocationEnabled(locationManager) ->
-                viewModel.showMessage("A kereséshez kapcsold be a helymeghatározást")
+                controller.showMessage("A kereséshez kapcsold be a helymeghatározást")
 
             else -> perform()
         }
     }
 
+    fun isGranted(permissions: Array<String>) = permissions.all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        if (results.isNotEmpty() && results.values.all { it }) {
+    ) {
+        if (isGranted(blePermissions)) {
             performIfReady()
         } else {
-            viewModel.showMessage("Hiányzó engedély. Add meg az alkalmazás beállításaiban.")
+            controller.showMessage("Hiányzó engedély. Add meg az alkalmazás beállításaiban.")
         }
     }
 
     fun request(action: BleAction) {
         pendingAction = action
-        val granted = blePermissions.all {
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-        }
-        if (granted) performIfReady() else permissionLauncher.launch(blePermissions)
+        if (isGranted(requestedPermissions)) performIfReady() else permissionLauncher.launch(requestedPermissions)
     }
 
+    // Saveable, so that it only happens when the screen is opened anew
+    var isAutoConnectDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (viewModel.consumeAutoConnect()) request(BleAction.CONNECT_ALL)
+        if (!isAutoConnectDone) {
+            isAutoConnectDone = true
+            request(BleAction.CONNECT_ALL)
+        }
     }
 
     if (state.isDeviceListShown) {
-        BackHandler(onBack = viewModel::hideDeviceList)
+        BackHandler(onBack = controller::hideDeviceList)
         ScanScreen(
             state = state,
             onStartScan = { request(BleAction.SCAN) },
-            onStopScan = viewModel::stopScan,
-            onConnect = viewModel::connect,
-            onBack = viewModel::hideDeviceList,
+            onStopScan = controller::stopScan,
+            onConnect = controller::connect,
+            onBack = controller::hideDeviceList,
             modifier = modifier,
         )
     } else {
         DeviceScreen(
             state = state,
-            onDisconnect = viewModel::disconnect,
+            onDisconnect = controller::disconnect,
+            onDisconnectAll = controller::disconnectAll,
             onReconnect = { side ->
                 request(if (side == ShoeSide.RIGHT) BleAction.CONNECT_RIGHT else BleAction.CONNECT_LEFT)
             },
-            onShowDeviceList = viewModel::showDeviceList,
+            onShowDeviceList = controller::showDeviceList,
             csvViewer = { listState, tabModifier ->
                 CsvViewerTab(
                     listState = listState,
@@ -161,8 +176,8 @@ fun BleApp(viewModel: BleViewModel, csvViewModel: CsvViewerViewModel, modifier: 
                     canRecord = state.shoes.any {
                         it.status == ConnectionStatus.CONNECTED && it.hasSensorService
                     },
-                    onStartRecording = viewModel::startRecording,
-                    onStopRecording = viewModel::stopRecording,
+                    onStartRecording = controller::startRecording,
+                    onStopRecording = controller::stopRecording,
                     modifier = tabModifier,
                 )
             },

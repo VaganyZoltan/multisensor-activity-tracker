@@ -71,6 +71,7 @@ internal val statusChipSpace = 80.dp
 fun DeviceScreen(
     state: BleUiState,
     onDisconnect: (ShoeSide) -> Unit,
+    onDisconnectAll: () -> Unit,
     onReconnect: (ShoeSide) -> Unit,
     onShowDeviceList: () -> Unit,
     csvViewer: @Composable (LazyListState, Modifier) -> Unit,
@@ -155,7 +156,14 @@ fun DeviceScreen(
                     .align(Alignment.TopEnd)
                     .padding(4.dp),
             ) {
-                ConnectionChip(state.shoes, onDisconnect, onReconnect, onShowDeviceList)
+                ConnectionChip(
+                    shoes = state.shoes,
+                    canDisconnectAll = state.isBackgroundNeeded,
+                    onDisconnect = onDisconnect,
+                    onDisconnectAll = onDisconnectAll,
+                    onReconnect = onReconnect,
+                    onShowDeviceList = onShowDeviceList,
+                )
             }
         }
 
@@ -187,7 +195,9 @@ fun DeviceScreen(
 @Composable
 private fun ConnectionChip(
     shoes: List<ShoeState>,
+    canDisconnectAll: Boolean,
     onDisconnect: (ShoeSide) -> Unit,
+    onDisconnectAll: () -> Unit,
     onReconnect: (ShoeSide) -> Unit,
     onShowDeviceList: () -> Unit,
 ) {
@@ -247,6 +257,11 @@ private fun ConnectionChip(
                     )
                 }
             }
+            DropdownMenuItem(
+                text = { Text("Mindkét cipő lecsatlakozása") },
+                enabled = canDisconnectAll,
+                onClick = menuAction(onDisconnectAll),
+            )
             DropdownMenuItem(text = { Text("Eszközlista") }, onClick = menuAction(onShowDeviceList))
         }
     }
@@ -468,6 +483,7 @@ private fun DeviceScreenPreview() {
                 ),
             ),
             onDisconnect = {},
+            onDisconnectAll = {},
             onReconnect = {},
             onShowDeviceList = {},
             csvViewer = { _, _ -> },

@@ -3,12 +3,24 @@ package com.example.shoemonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/** The received rows are collected in memory and written to the storage this often */
+private const val FLUSH_INTERVAL_MS = 1_000L
+
+/** Larger than the data of one flush interval */
+private const val BUFFER_SIZE = 64 * 1024
+
+/** The longest time [CsvRecorder.stopAndWait] blocks the caller */
+private const val STOP_TIMEOUT_MS = 2_000L
 
 /** Converts sensor packets into CSV rows, one row for each sample. */
 object CsvFormatter {
@@ -36,25 +48,31 @@ object CsvFormatter {
  * @param onError called on the background thread if the file can't be written
  */
 class CsvRecorder(openOutput: () -> OutputStream?, onError: (Exception) -> Unit) {
-    private val rows = Channel<String>(Channel.UNLIMITED)
+    /** Rows to write, null requests a flush */
+    private val rows = Channel<String?>(Channel.UNLIMITED)
 
-    init {
-        // Deliberately not tied to a ViewModel scope: the buffered rows must be written after stopping too
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val output = openOutput() ?: throw IOException("A fájl nem nyitható meg")
-                output.bufferedWriter().use { writer ->
-                    writer.write(CsvFormatter.HEADER)
-                    for (chunk in rows) {
-                        writer.write(chunk)
-                        writer.flush()
-                    }
-                }
-            } catch (e: IOException) {
-                onError(e)
-            } catch (e: SecurityException) {
-                onError(e)
+    // Deliberately not tied to the scope of the caller: the buffered rows must be written after stopping too
+    private val writerJob = CoroutineScope(Dispatchers.IO).launch {
+        val flushTimer = launch {
+            while (true) {
+                delay(FLUSH_INTERVAL_MS)
+                rows.trySend(null)
             }
+        }
+        try {
+            val output = openOutput() ?: throw IOException("A fájl nem nyitható meg")
+            output.writer().buffered(BUFFER_SIZE).use { writer ->
+                writer.write(CsvFormatter.HEADER)
+                for (chunk in rows) {
+                    if (chunk == null) writer.flush() else writer.write(chunk)
+                }
+            }
+        } catch (e: IOException) {
+            onError(e)
+        } catch (e: SecurityException) {
+            onError(e)
+        } finally {
+            flushTimer.cancel()
         }
     }
 
@@ -64,5 +82,11 @@ class CsvRecorder(openOutput: () -> OutputStream?, onError: (Exception) -> Unit)
 
     fun stop() {
         rows.close()
+    }
+
+    /** Stops and blocks until the file has been written. */
+    fun stopAndWait() {
+        stop()
+        runBlocking { withTimeoutOrNull(STOP_TIMEOUT_MS) { writerJob.join() } }
     }
 }

@@ -7,11 +7,11 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,12 +54,23 @@ data class BleUiState(
     val message: String? = null,
 ) {
     fun shoe(side: ShoeSide): ShoeState = shoes[side.ordinal]
+
+    /** True while there is something which has to keep running in the background */
+    val isBackgroundNeeded: Boolean
+        get() = recording.isActive || shoes.any { it.status != ConnectionStatus.DISCONNECTED }
 }
 
-/** The caller must make sure the Bluetooth permissions are granted before scanning or connecting. */
+/**
+ * Owns the connections of the shoes and the recording. It lives as long as the process, and
+ * [ShoeService] keeps the process alive while it is needed.
+ *
+ * Must be used on the main thread. The caller must make sure the Bluetooth permissions are granted
+ * before scanning or connecting.
+ */
 @SuppressLint("MissingPermission")
-class BleViewModel(application: Application) : AndroidViewModel(application) {
+class ShoeController private constructor(private val application: Application) {
 
+    private val scope = MainScope()
     private val adapter = application.getSystemService(BluetoothManager::class.java)?.adapter
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -71,7 +82,7 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
             context = application,
             side = side,
             adapter = adapter,
-            scope = viewModelScope,
+            scope = scope,
             updateState = { transform -> updateShoe(side, transform) },
             onPacket = { packet -> record(side, packet) },
         )
@@ -79,7 +90,6 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
 
     private val foundDevices = LinkedHashMap<String, BleDevice>()
     private var scanTimeoutJob: Job? = null
-    private var isAutoConnectPending = true
     private var recorder: CsvRecorder? = null
     private val recordingStore = RecordingStore(application)
 
@@ -122,7 +132,7 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
             .build()
         scanner.startScan(null, settings, scanCallback)
 
-        scanTimeoutJob = viewModelScope.launch {
+        scanTimeoutJob = scope.launch {
             delay(SCAN_DURATION_MS)
             stopScan()
         }
@@ -140,9 +150,6 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(message = message) }
     }
 
-    /** Returns true only once, so that a configuration change doesn't restart the automatic connection. */
-    fun consumeAutoConnect(): Boolean = isAutoConnectPending.also { isAutoConnectPending = false }
-
     fun showDeviceList() {
         _uiState.update { it.copy(isDeviceListShown = true, message = null) }
     }
@@ -157,11 +164,13 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
         val side = ShoeSide.fromName(device.name) ?: return
         hideDeviceList()
         connections.getValue(side).connect(device.device)
+        keepRunningInBackground()
     }
 
     fun reconnect(side: ShoeSide) {
         _uiState.update { it.copy(message = null) }
         connections.getValue(side).reconnect()
+        keepRunningInBackground()
     }
 
     fun reconnectAll() {
@@ -172,6 +181,22 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnect(side: ShoeSide) {
         connections.getValue(side).disconnect()
+    }
+
+    /** Disconnects both shoes and finishes the recording, which also ends the background operation. */
+    fun disconnectAll() {
+        stopRecording()
+        connections.values.forEach { it.disconnect() }
+    }
+
+    /** Ends everything when the app is removed from the recent apps. */
+    fun shutdown() {
+        stopScan()
+        // The process may be killed soon, so the file has to be complete before returning
+        recorder?.stopAndWait()
+        recorder = null
+        connections.values.forEach { it.release() }
+        _uiState.value = BleUiState()
     }
 
     /** Starts recording both shoes into a new file in the storage of the app. */
@@ -195,12 +220,24 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
         )
         recorder = newRecorder
         _uiState.update { it.copy(recording = RecordingState(name = file.name), message = null) }
+        keepRunningInBackground()
     }
 
     fun stopRecording() {
         recorder?.stop() ?: return
         recorder = null
         _uiState.update { it.copy(recording = it.recording.copy(name = null)) }
+    }
+
+    /** The service stops itself when it is not needed anymore. */
+    private fun keepRunningInBackground() {
+        if (!_uiState.value.isBackgroundNeeded) return
+        try {
+            ShoeService.start(application)
+        } catch (e: IllegalStateException) {
+            // Android doesn't allow starting it while the app is not visible
+            showMessage("A háttérben futás nem indult el: ${e.message}")
+        }
     }
 
     private fun record(side: ShoeSide, packet: SensorPacket) {
@@ -219,9 +256,12 @@ class BleViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    override fun onCleared() {
-        stopScan()
-        connections.values.forEach { it.release() }
-        stopRecording()
+    companion object {
+        // Holds only the application context, so nothing can leak
+        @SuppressLint("StaticFieldLeak")
+        private var instance: ShoeController? = null
+
+        fun get(context: Context): ShoeController = instance
+            ?: ShoeController(context.applicationContext as Application).also { instance = it }
     }
 }
