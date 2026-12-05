@@ -72,9 +72,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        controller.setAppVisible(true)
+    }
+
     override fun onStop() {
         super.onStop()
         controller.stopScan()
+        // A rotation stops the activity only for a moment
+        if (!isChangingConfigurations) controller.setAppVisible(false)
     }
 }
 
@@ -167,17 +174,15 @@ fun BleApp(controller: ShoeController, csvViewModel: CsvViewerViewModel, modifie
                 request(if (side == ShoeSide.RIGHT) BleAction.CONNECT_RIGHT else BleAction.CONNECT_LEFT)
             },
             onShowDeviceList = controller::showDeviceList,
+            onSprainWarningChange = controller::setSprainWarning,
+            onStartRecording = controller::startRecording,
+            onStopRecording = controller::stopRecording,
             csvViewer = { listState, tabModifier ->
                 CsvViewerTab(
                     listState = listState,
                     viewModel = csvViewModel,
                     state = csvState,
-                    recording = state.recording,
-                    canRecord = state.shoes.any {
-                        it.status == ConnectionStatus.CONNECTED && it.hasSensorService
-                    },
-                    onStartRecording = controller::startRecording,
-                    onStopRecording = controller::stopRecording,
+                    activeRecordingName = state.recording.name,
                     modifier = tabModifier,
                 )
             },

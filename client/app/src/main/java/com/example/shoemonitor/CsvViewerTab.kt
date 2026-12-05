@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,7 +43,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -62,14 +60,10 @@ private val axisTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 fun CsvViewerTab(
     viewModel: CsvViewerViewModel,
     state: CsvViewerState,
-    recording: RecordingState,
-    canRecord: Boolean,
-    onStartRecording: () -> Unit,
-    onStopRecording: () -> Unit,
+    activeRecordingName: String?,
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
-    val activeRecordingName = recording.name
     // Saveable, because the activity may be recreated while the file picker is open
     var exportName by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -122,8 +116,6 @@ fun CsvViewerTab(
                 modifier = Modifier.padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RecordingControls(recording, canRecord, onStartRecording, onStopRecording)
-
                 if (state.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 state.message?.let { Text(it) }
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -187,32 +179,6 @@ fun CsvViewerTab(
             dismissButton = {
                 TextButton(onClick = { nameToDelete = null }) { Text("Mégse") }
             },
-        )
-    }
-}
-
-/** Starts and stops the recording, which always contains both shoes. */
-@Composable
-private fun RecordingControls(
-    recording: RecordingState,
-    canRecord: Boolean,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-) {
-    Button(
-        onClick = if (recording.isActive) onStop else onStart,
-        enabled = recording.isActive || canRecord,
-    ) {
-        Text(if (recording.isActive) "Felvétel leállítása" else "CSV felvétel (mindkét cipő)")
-    }
-    if (recording.isActive || recording.samples.isNotEmpty()) {
-        val counts = ShoeSide.entries.joinToString(" · ") {
-            "${it.shortTitle}: ${recording.sampleCount(it)} minta"
-        }
-        Text(
-            (if (recording.isActive) "Felvétel folyamatban – " else "Utolsó felvétel – ") + counts,
-            color = if (recording.isActive) MaterialTheme.colorScheme.error else Color.Unspecified,
-            style = MaterialTheme.typography.labelMedium,
         )
     }
 }

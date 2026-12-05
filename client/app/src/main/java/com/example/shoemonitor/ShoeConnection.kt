@@ -25,6 +25,10 @@ import kotlinx.coroutines.launch
 private const val SEARCH_DURATION_MS = 15_000L
 private const val RECONNECT_DELAY_MS = 2_000L
 private const val CONNECTION_LOST_MESSAGE = "Kapcsolat megszakadt"
+private const val BLUETOOTH_OFF_MESSAGE = "Bluetooth kikapcsolva"
+
+/** Pause between two searches while restoring a connection, as Android limits how often a scan may start */
+private const val SEARCH_PAUSE_MS = 10_000L
 
 /** Connecting to two devices at once fails sometimes, so the first connection is retried */
 private const val INITIAL_RETRIES = 2
@@ -82,6 +86,12 @@ class ShoeConnection(
     private var silenceJob: Job? = null
     private var retriesLeft = 0
 
+    /** True while a connection is being established or kept, so it has to survive a Bluetooth restart */
+    private var isWanted = false
+
+    /** True while searching for the shoe in order to restore its connection */
+    private var isResuming = false
+
     /** Set once a connection has been established, until the user closes it */
     private var isAutoReconnectEnabled = false
 
@@ -95,6 +105,7 @@ class ShoeConnection(
 
     fun connect(device: BluetoothDevice) {
         release()
+        isWanted = true
         lastDevice = device
         retriesLeft = INITIAL_RETRIES
         currentSensor = null
@@ -117,10 +128,47 @@ class ShoeConnection(
 
     /** Ends every pending activity without touching the state. */
     fun release() {
+        isWanted = false
+        isResuming = false
         isAutoReconnectEnabled = false
         reconnectJob?.cancel()
         stopSearch()
         releaseGatt()
+    }
+
+    /** Android doesn't reliably report the end of the connections when Bluetooth is turned off. */
+    fun onBluetoothOff() {
+        // The system forgets the found devices, connecting to them again needs a new search
+        lastDevice = null
+        if (!isWanted) return
+        suspendConnection()
+        updateState {
+            it.copy(status = ConnectionStatus.RECONNECTING, isSignalStalled = false, error = BLUETOOTH_OFF_MESSAGE)
+        }
+    }
+
+    fun onBluetoothOn() {
+        if (!isWanted) return
+        suspendConnection()
+        updateState { it.copy(status = ConnectionStatus.RECONNECTING, error = CONNECTION_LOST_MESSAGE) }
+        resumeBySearch(RECONNECT_DELAY_MS)
+    }
+
+    private fun suspendConnection() {
+        reconnectJob?.cancel()
+        stopSearch()
+        releaseGatt()
+        isAutoReconnectEnabled = false
+    }
+
+    /** Restores the connection by searching for the shoe until it is found, keeping the received data. */
+    private fun resumeBySearch(delayMs: Long) {
+        isResuming = true
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(delayMs)
+            startSearch()
+        }
     }
 
     private val searchCallback = object : ScanCallback() {
@@ -128,7 +176,7 @@ class ShoeConnection(
             // Results can still arrive shortly after stopping the scan
             if (!isSearching) return
             stopSearch()
-            connect(result.device)
+            if (isResuming) resume(result.device) else connect(result.device)
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -139,8 +187,22 @@ class ShoeConnection(
 
     private fun searchAndConnect() {
         release()
+        isWanted = true
         currentSensor = null
         updateState { ShoeState(side, ConnectionStatus.SEARCHING) }
+        startSearch()
+    }
+
+    private fun resume(device: BluetoothDevice) {
+        isResuming = false
+        lastDevice = device
+        // From here a failed attempt is retried like after any other lost connection
+        isAutoReconnectEnabled = true
+        updateState { it.copy(address = device.address) }
+        openGatt(device)
+    }
+
+    private fun startSearch() {
         val scanner = adapter?.bluetoothLeScanner
         if (scanner == null) {
             onSearchFailed("A Bluetooth nem elérhető")
@@ -172,7 +234,13 @@ class ShoeConnection(
     }
 
     private fun onSearchFailed(message: String) {
-        updateState { it.copy(status = ConnectionStatus.DISCONNECTED, error = message) }
+        if (isResuming) {
+            updateState { it.copy(error = message) }
+            resumeBySearch(SEARCH_PAUSE_MS)
+        } else {
+            isWanted = false
+            updateState { it.copy(status = ConnectionStatus.DISCONNECTED, error = message) }
+        }
     }
 
     private fun openGatt(device: BluetoothDevice) {
@@ -232,6 +300,7 @@ class ShoeConnection(
             }
 
             else -> {
+                isWanted = false
                 val message = if (status == STATUS_CONNECTION_TIMEOUT) {
                     CONNECTION_LOST_MESSAGE
                 } else {

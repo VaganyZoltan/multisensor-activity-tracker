@@ -57,6 +57,7 @@ private enum class DeviceTab(val title: String, val icon: Int) {
     OVERVIEW("Áttekintés", R.drawable.ic_tab_overview),
     CHART("Grafikon", R.drawable.ic_tab_chart),
     FOOT("Talp", R.drawable.ic_tab_foot),
+    SPRAIN("Bokaficam", R.drawable.ic_tab_risk),
     CSV("CSV", R.drawable.ic_tab_file),
 }
 
@@ -74,6 +75,9 @@ fun DeviceScreen(
     onDisconnectAll: () -> Unit,
     onReconnect: (ShoeSide) -> Unit,
     onShowDeviceList: () -> Unit,
+    onSprainWarningChange: (SprainWarningSettings) -> Unit,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
     csvViewer: @Composable (LazyListState, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,6 +89,7 @@ fun DeviceScreen(
     val overviewScrollState = rememberScrollState()
     val chartScrollState = rememberScrollState()
     val csvListState = rememberLazyListState()
+    val sprainScrollState = rememberScrollState()
 
     val tab = DeviceTab.entries[selectedTab]
     // The floating statuses are only shown while the content is scrolled to the top
@@ -94,6 +99,7 @@ fun DeviceScreen(
                 DeviceTab.OVERVIEW -> overviewScrollState.value == 0
                 DeviceTab.CHART -> chartScrollState.value == 0
                 DeviceTab.FOOT -> true
+                DeviceTab.SPRAIN -> sprainScrollState.value == 0
                 DeviceTab.CSV -> csvListState.firstVisibleItemIndex == 0 &&
                     csvListState.firstVisibleItemScrollOffset == 0
             }
@@ -108,7 +114,21 @@ fun DeviceScreen(
                 .fillMaxWidth(),
         ) {
             when (tab) {
-                DeviceTab.OVERVIEW -> OverviewTab(state.shoes, overviewScrollState, Modifier.fillMaxSize())
+                DeviceTab.OVERVIEW -> OverviewTab(
+                    shoes = state.shoes,
+                    scrollState = overviewScrollState,
+                    recordingButton = {
+                        RecordingButton(
+                            recording = state.recording,
+                            canRecord = state.shoes.any {
+                                it.status == ConnectionStatus.CONNECTED && it.hasSensorService
+                            },
+                            onStart = onStartRecording,
+                            onStop = onStopRecording,
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
                 DeviceTab.CHART -> ChartTab(
                     shoes = state.shoes,
                     readings = pausedReadings ?: liveReadings,
@@ -136,6 +156,14 @@ fun DeviceScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = statusChipSpace - 16.dp),
+                )
+
+                DeviceTab.SPRAIN -> SprainTab(
+                    loads = state.loads,
+                    warning = state.sprainWarning,
+                    onWarningChange = onSprainWarningChange,
+                    scrollState = sprainScrollState,
+                    modifier = Modifier.fillMaxSize(),
                 )
 
                 DeviceTab.CSV -> csvViewer(csvListState, Modifier.fillMaxSize())
@@ -321,7 +349,12 @@ private fun StatusDot(color: Color) {
 }
 
 @Composable
-private fun OverviewTab(shoes: List<ShoeState>, scrollState: ScrollState, modifier: Modifier = Modifier) {
+private fun OverviewTab(
+    shoes: List<ShoeState>,
+    scrollState: ScrollState,
+    recordingButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -329,6 +362,7 @@ private fun OverviewTab(shoes: List<ShoeState>, scrollState: ScrollState, modifi
             .padding(start = 16.dp, end = 16.dp, top = statusChipSpace, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        recordingButton()
         shoes.forEach { shoe ->
             // Keeps the expanded state of the two shoes apart
             key(shoe.side) { ShoeSection(shoe) }
@@ -486,6 +520,9 @@ private fun DeviceScreenPreview() {
             onDisconnectAll = {},
             onReconnect = {},
             onShowDeviceList = {},
+            onSprainWarningChange = {},
+            onStartRecording = {},
+            onStopRecording = {},
             csvViewer = { _, _ -> },
         )
     }

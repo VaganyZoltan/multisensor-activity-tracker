@@ -2,14 +2,19 @@ package com.example.shoemonitor
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -21,6 +26,9 @@ import java.io.IOException
 import java.time.LocalDateTime
 
 private const val SCAN_DURATION_MS = 15_000L
+
+/** Number of evaluated loads kept for each shoe */
+private const val LOAD_HISTORY_SIZE = 20
 
 data class BleDevice(
     val device: BluetoothDevice,
@@ -50,6 +58,9 @@ data class BleUiState(
     /** Both shoes in the order of [ShoeSide] */
     val shoes: List<ShoeState> = ShoeSide.entries.map { ShoeState(it) },
     val recording: RecordingState = RecordingState(),
+    /** Results of the ankle sprain demo, newest last */
+    val loads: Map<ShoeSide, List<LoadResult>> = emptyMap(),
+    val sprainWarning: SprainWarningSettings = SprainWarningSettings(),
     /** Problem which doesn't belong to either shoe */
     val message: String? = null,
 ) {
@@ -74,7 +85,9 @@ class ShoeController private constructor(private val application: Application) {
     private val adapter = application.getSystemService(BluetoothManager::class.java)?.adapter
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private val _uiState = MutableStateFlow(BleUiState())
+    private val sprainWarnings = SprainWarnings(application)
+    private val connectionWarnings = ConnectionWarnings(application)
+    private val _uiState = MutableStateFlow(BleUiState(sprainWarning = sprainWarnings.loadSettings()))
     val uiState = _uiState.asStateFlow()
 
     private val connections = ShoeSide.entries.associateWith { side ->
@@ -84,16 +97,47 @@ class ShoeController private constructor(private val application: Application) {
             adapter = adapter,
             scope = scope,
             updateState = { transform -> updateShoe(side, transform) },
-            onPacket = { packet -> record(side, packet) },
+            onPacket = { packet ->
+                evaluate(side, packet)
+                record(side, packet)
+            },
         )
     }
 
+    private var detectors = ShoeSide.entries.associateWith { AnkleSprainDetector() }
     private val foundDevices = LinkedHashMap<String, BleDevice>()
     private var scanTimeoutJob: Job? = null
     private var recorder: CsvRecorder? = null
     private val recordingStore = RecordingStore(application)
 
     val isBluetoothEnabled: Boolean get() = adapter?.isEnabled == true
+
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_OFF -> {
+                    stopScan()
+                    connections.values.forEach { it.onBluetoothOff() }
+                }
+
+                BluetoothAdapter.STATE_ON -> {
+                    _uiState.update { it.copy(message = null) }
+                    connections.values.forEach { it.onBluetoothOn() }
+                }
+            }
+        }
+    }
+
+    init {
+        // Never unregistered, as the controller lives as long as the process
+        ContextCompat.registerReceiver(
+            application,
+            bluetoothStateReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            // The broadcast is sent by the Bluetooth process, only the system can send this action
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+    }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -150,6 +194,10 @@ class ShoeController private constructor(private val application: Application) {
         _uiState.update { it.copy(message = message) }
     }
 
+    fun setAppVisible(isVisible: Boolean) {
+        connectionWarnings.isAppVisible = isVisible
+    }
+
     fun showDeviceList() {
         _uiState.update { it.copy(isDeviceListShown = true, message = null) }
     }
@@ -196,7 +244,8 @@ class ShoeController private constructor(private val application: Application) {
         recorder?.stopAndWait()
         recorder = null
         connections.values.forEach { it.release() }
-        _uiState.value = BleUiState()
+        detectors = ShoeSide.entries.associateWith { AnkleSprainDetector() }
+        _uiState.value = BleUiState(sprainWarning = sprainWarnings.loadSettings())
     }
 
     /** Starts recording both shoes into a new file in the storage of the app. */
@@ -240,6 +289,22 @@ class ShoeController private constructor(private val application: Application) {
         }
     }
 
+    fun setSprainWarning(settings: SprainWarningSettings) {
+        sprainWarnings.saveSettings(settings)
+        _uiState.update { it.copy(sprainWarning = settings) }
+    }
+
+    /** Runs for every packet, so it also works while the app is in the background. */
+    private fun evaluate(side: ShoeSide, packet: SensorPacket) {
+        val results = detectors.getValue(side).process(packet)
+        if (results.isEmpty()) return
+        sprainWarnings.check(side, results, _uiState.value.sprainWarning)
+        _uiState.update {
+            val history = (it.loads[side].orEmpty() + results).takeLast(LOAD_HISTORY_SIZE)
+            it.copy(loads = it.loads + (side to history))
+        }
+    }
+
     private fun record(side: ShoeSide, packet: SensorPacket) {
         val activeRecorder = recorder ?: return
         // This runs directly in the notification callback, so now is the arrival time of the packet
@@ -251,9 +316,11 @@ class ShoeController private constructor(private val application: Application) {
     }
 
     private fun updateShoe(side: ShoeSide, transform: (ShoeState) -> ShoeState) {
+        val previous = _uiState.value.shoe(side)
         _uiState.update { state ->
             state.copy(shoes = state.shoes.map { if (it.side == side) transform(it) else it })
         }
+        connectionWarnings.onShoeChanged(previous, _uiState.value.shoe(side))
     }
 
     companion object {
