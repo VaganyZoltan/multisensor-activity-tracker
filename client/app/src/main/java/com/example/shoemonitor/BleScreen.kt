@@ -61,14 +61,22 @@ fun ScanScreen(
 
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(state.devices, key = { it.address }) { device ->
+                val side = ShoeSide.fromName(device.name)
                 ListItem(
                     headlineContent = { Text(device.name ?: "Névtelen eszköz") },
                     supportingContent = {
-                        val suffix = if (device.isConnectable) "" else " · nem csatlakoztatható"
+                        val suffix = when {
+                            !device.isConnectable -> " · nem csatlakoztatható"
+                            side != null -> " · ${side.title}"
+                            else -> ""
+                        }
                         Text(device.address + suffix)
                     },
                     trailingContent = { Text("${device.rssi} dBm") },
-                    modifier = Modifier.clickable(enabled = device.isConnectable) { onConnect(device) },
+                    // Only the two shoes have a place in the app
+                    modifier = Modifier.clickable(enabled = device.isConnectable && side != null) {
+                        onConnect(device)
+                    },
                 )
                 HorizontalDivider()
             }

@@ -39,7 +39,7 @@ private val blePermissions: Array<String> =
     }
 
 /** Actions which need the Bluetooth permissions and Bluetooth turned on */
-private enum class BleAction { SCAN, CONNECT }
+private enum class BleAction { SCAN, CONNECT_ALL, CONNECT_RIGHT, CONNECT_LEFT }
 
 class MainActivity : ComponentActivity() {
     private val viewModel: BleViewModel by viewModels()
@@ -77,11 +77,13 @@ fun BleApp(viewModel: BleViewModel, csvViewModel: CsvViewerViewModel, modifier: 
     val context = LocalContext.current
 
     // The action to continue with after returning from a system dialog
-    var pendingAction by rememberSaveable { mutableStateOf(BleAction.CONNECT) }
+    var pendingAction by rememberSaveable { mutableStateOf(BleAction.CONNECT_ALL) }
 
     fun perform() = when (pendingAction) {
         BleAction.SCAN -> viewModel.startScan()
-        BleAction.CONNECT -> viewModel.reconnect()
+        BleAction.CONNECT_ALL -> viewModel.reconnectAll()
+        BleAction.CONNECT_RIGHT -> viewModel.reconnect(ShoeSide.RIGHT)
+        BleAction.CONNECT_LEFT -> viewModel.reconnect(ShoeSide.LEFT)
     }
 
     val enableBluetoothLauncher = rememberLauncherForActivityResult(
@@ -129,30 +131,40 @@ fun BleApp(viewModel: BleViewModel, csvViewModel: CsvViewerViewModel, modifier: 
     }
 
     LaunchedEffect(Unit) {
-        if (viewModel.consumeAutoConnect()) request(BleAction.CONNECT)
+        if (viewModel.consumeAutoConnect()) request(BleAction.CONNECT_ALL)
     }
 
-    val connection = state.connection
-    if (connection == null) {
-        BackHandler(onBack = viewModel::showDeviceScreen)
+    if (state.isDeviceListShown) {
+        BackHandler(onBack = viewModel::hideDeviceList)
         ScanScreen(
             state = state,
             onStartScan = { request(BleAction.SCAN) },
             onStopScan = viewModel::stopScan,
             onConnect = viewModel::connect,
-            onBack = viewModel::showDeviceScreen,
+            onBack = viewModel::hideDeviceList,
             modifier = modifier,
         )
     } else {
         DeviceScreen(
-            connection = connection,
-            onDisconnect = viewModel::closeConnection,
-            onReconnect = { request(BleAction.CONNECT) },
-            onBackToList = viewModel::disconnect,
-            onStartRecording = viewModel::startRecording,
-            onStopRecording = viewModel::stopRecording,
-            csvViewer = { tabModifier ->
-                CsvViewerTab(csvViewModel, csvState, connection.recordingName, tabModifier)
+            state = state,
+            onDisconnect = viewModel::disconnect,
+            onReconnect = { side ->
+                request(if (side == ShoeSide.RIGHT) BleAction.CONNECT_RIGHT else BleAction.CONNECT_LEFT)
+            },
+            onShowDeviceList = viewModel::showDeviceList,
+            csvViewer = { listState, tabModifier ->
+                CsvViewerTab(
+                    listState = listState,
+                    viewModel = csvViewModel,
+                    state = csvState,
+                    recording = state.recording,
+                    canRecord = state.shoes.any {
+                        it.status == ConnectionStatus.CONNECTED && it.hasSensorService
+                    },
+                    onStartRecording = viewModel::startRecording,
+                    onStopRecording = viewModel::stopRecording,
+                    modifier = tabModifier,
+                )
             },
             modifier = modifier,
         )

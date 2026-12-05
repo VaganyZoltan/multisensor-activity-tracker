@@ -35,7 +35,7 @@ private const val SOLE_LEFT = 146f
 private const val SOLE_RIGHT = 378f
 private const val SOLE_TOP = 93f
 private const val SOLE_BOTTOM = 760f
-private const val SENSOR_RADIUS = 34f
+private const val SENSOR_RADIUS = 40f
 
 /** Sensor centers in the order of the pressure values in the packet: sensor 1, 2, 3 */
 private val sensorPositions = listOf(
@@ -77,7 +77,7 @@ private fun pressureColor(value: Int): Color {
 }
 
 @Composable
-fun FootTab(reading: SensorReading?, modifier: Modifier = Modifier) {
+fun FootTab(right: SensorReading?, left: SensorReading?, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -85,27 +85,16 @@ fun FootTab(reading: SensorReading?, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (reading == null) {
-            Text("Várakozás szenzoradatokra…")
-            return@Column
-        }
-
-        val isRight = reading.packet.side == 'R'
-        Text(
-            when (reading.packet.side) {
-                'L' -> "Bal talp"
-                'R' -> "Jobb talp"
-                else -> "Ismeretlen oldal"
-            },
-            style = MaterialTheme.typography.titleMedium,
-        )
-        FootSole(
-            pressure = reading.packet.samples.last().pressure,
-            isMirrored = isRight,
+        // The soles are placed like the feet: the left one on the left side
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-        )
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LabeledSole(ShoeSide.LEFT, left, Modifier.weight(1f))
+            LabeledSole(ShoeSide.RIGHT, right, Modifier.weight(1f))
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -123,26 +112,41 @@ fun FootTab(reading: SensorReading?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FootPreview(side: Char) {
-    val samples = List(ShoeProtocol.SAMPLES_PER_PACKET) {
-        SensorSample(pressure = listOf(200, 2000, 4092), accelerationG = listOf(0f, 0f, 1f))
-    }
-    ShoeMonitorTheme {
-        FootTab(SensorReading.next(null, SensorPacket(side, 0, samples)))
+private fun LabeledSole(side: ShoeSide, reading: SensorReading?, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("${side.shortTitle} talp", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (reading == null) "nincs adat" else "",
+            style = MaterialTheme.typography.labelSmall,
+        )
+        FootSole(
+            pressure = reading?.packet?.samples?.last()?.pressure,
+            isMirrored = side == ShoeSide.RIGHT,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        )
     }
 }
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 560)
 @Composable
-private fun LeftFootPreview() = FootPreview('L')
+private fun FootTabPreview() {
+    val samples = List(ShoeProtocol.SAMPLES_PER_PACKET) {
+        SensorSample(pressure = listOf(200, 2000, 4092), accelerationG = listOf(0f, 0f, 1f))
+    }
+    ShoeMonitorTheme {
+        FootTab(right = SensorReading.next(null, SensorPacket('R', 0, samples)), left = null)
+    }
+}
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 560)
+/**
+ * @param pressure null if there is no data
+ * @param isMirrored true for the right foot, which is the mirror image of the drawn left one
+ */
 @Composable
-private fun RightFootPreview() = FootPreview('R')
-
-/** @param isMirrored true for the right foot, which is the mirror image of the drawn left one */
-@Composable
-private fun FootSole(pressure: List<Int>, isMirrored: Boolean, modifier: Modifier = Modifier) {
+private fun FootSole(pressure: List<Int>?, isMirrored: Boolean, modifier: Modifier = Modifier) {
+    val noDataColor = MaterialTheme.colorScheme.outlineVariant
     val outlineColor = MaterialTheme.colorScheme.onSurface
     val fillColor = MaterialTheme.colorScheme.surfaceVariant
     val textMeasurer = rememberTextMeasurer()
@@ -173,15 +177,16 @@ private fun FootSole(pressure: List<Int>, isMirrored: Boolean, modifier: Modifie
         drawPath(outline, fillColor)
         drawPath(outline, outlineColor, style = Stroke(width = 3.dp.toPx()))
 
-        sensorPositions.zip(pressure).forEachIndexed { index, (position, value) ->
+        sensorPositions.forEachIndexed { index, position ->
+            val value = pressure?.getOrNull(index)
             val center = map(position.x, position.y)
             val radius = SENSOR_RADIUS * scale
-            val color = pressureColor(value)
+            val color = value?.let(::pressureColor) ?: noDataColor
             drawCircle(color, radius, center)
             drawCircle(outlineColor, radius, center, style = Stroke(width = 2.dp.toPx()))
 
             val label = textMeasurer.measure(
-                text = "S${index + 1}\n$value",
+                text = "S${index + 1}\n${value ?: "–"}",
                 style = TextStyle(
                     color = if (color.luminance() > 0.4f) Color.Black else Color.White,
                     fontSize = 11.sp,

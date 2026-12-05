@@ -4,11 +4,26 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 
+/** The two shoes, in the order in which they are listed in the UI. */
+enum class ShoeSide(
+    /** Side identifier in the packets and in the CSV files */
+    val code: Char,
+    /** Advertised BLE name */
+    val deviceName: String,
+    val shortTitle: String,
+) {
+    RIGHT('R', "Shoe_R", "Jobb"),
+    LEFT('L', "Shoe_L", "Bal");
+
+    val title: String get() = "$shortTitle cipő"
+
+    companion object {
+        fun fromName(name: String?): ShoeSide? = entries.firstOrNull { it.deviceName == name }
+    }
+}
+
 /** GATT identifiers and packet format of the shoe firmware. */
 object ShoeProtocol {
-    /** Advertised name of the shoe the app connects to on startup */
-    const val DEFAULT_DEVICE_NAME = "Shoe_R"
-
     val SENSOR_SERVICE: UUID = shortUuid(0x1523)
     val SENSOR_CHARACTERISTIC: UUID = shortUuid(0x1524)
     val BATTERY_SERVICE: UUID = shortUuid(0x180F)

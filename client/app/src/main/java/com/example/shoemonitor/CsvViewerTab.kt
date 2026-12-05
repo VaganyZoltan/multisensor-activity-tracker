@@ -5,6 +5,7 @@ import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
@@ -12,16 +13,18 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,14 +40,16 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import java.time.LocalDateTime
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
 /** Selectable chart widths in seconds, null shows the whole recording */
@@ -52,14 +57,19 @@ private val windowOptions = listOf(5, 30, null)
 
 private val axisTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
-/** @param activeRecordingName the stored file which is being recorded right now */
+/** The whole tab scrolls as one list, so that the header doesn't take space from the content. */
 @Composable
 fun CsvViewerTab(
     viewModel: CsvViewerViewModel,
     state: CsvViewerState,
-    activeRecordingName: String?,
+    recording: RecordingState,
+    canRecord: Boolean,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
+    val activeRecordingName = recording.name
     // Saveable, because the activity may be recreated while the file picker is open
     var exportName by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -68,8 +78,27 @@ fun CsvViewerTab(
         val name = exportName
         if (uri != null && name != null) viewModel.export(name, uri)
     }
+    val scope = rememberCoroutineScope()
+    var isGraphical by rememberSaveable { mutableStateOf(true) }
+    var nameToDelete by rememberSaveable { mutableStateOf<String?>(null) }
+    // Shared by the rows of the text view, so that they move together
+    val textScrollState = rememberScrollState()
+
+    // A newly shown content starts at its top
+    fun scrollToTop() {
+        scope.launch { listState.scrollToItem(0) }
+    }
+
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.openExternal(uri)
+        if (uri != null) {
+            scrollToTop()
+            viewModel.openExternal(uri)
+        }
+    }
+
+    fun close() {
+        scrollToTop()
+        viewModel.close()
     }
 
     fun export(name: String) {
@@ -80,84 +109,66 @@ fun CsvViewerTab(
     // The list changes when a recording is started or stopped
     LaunchedEffect(activeRecordingName) { viewModel.refresh() }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(start = 16.dp, end = 16.dp, top = statusChipSpace),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val openedRecording = state.recording
+    if (openedRecording != null) BackHandler(onBack = ::close)
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusChipSpace, bottom = 16.dp),
     ) {
-        if (state.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        state.message?.let { Text(it) }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        item {
+            Column(
+                modifier = Modifier.padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RecordingControls(recording, canRecord, onStartRecording, onStopRecording)
 
-        val recording = state.recording
-        if (recording == null) {
-            // CSV files are reported with various MIME types, the content is checked after opening
-            OutlinedButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) {
-                Text("Külső fájl megnyitása")
-            }
-            RecordingList(
-                recordings = state.storedRecordings,
-                activeRecordingName = activeRecordingName,
-                onOpen = viewModel::openStored,
-                onExport = ::export,
-                onDelete = viewModel::delete,
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            OpenedRecording(
-                fileName = state.fileName,
-                recording = recording,
-                onClose = viewModel::close,
-                onExport = state.fileName?.takeIf { state.isStored }?.let { name -> { export(name) } },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
+                if (state.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                state.message?.let { Text(it) }
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-@Composable
-private fun RecordingList(
-    recordings: List<StoredRecording>,
-    activeRecordingName: String?,
-    onOpen: (String) -> Unit,
-    onExport: (String) -> Unit,
-    onDelete: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    var nameToDelete by rememberSaveable { mutableStateOf<String?>(null) }
-
-    Column(modifier = modifier) {
-        Text("Mentett felvételek", style = MaterialTheme.typography.titleMedium)
-        if (recordings.isEmpty()) {
-            Text("Még nincs felvétel. A Grafikon fülről lehet indítani.")
-        }
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(recordings, key = { it.name }) { item ->
-                val isActive = item.name == activeRecordingName
-                Column(modifier = Modifier.clickable { onOpen(item.name) }) {
-                    ListItem(
-                        headlineContent = { Text(item.name.removeSuffix(".csv")) },
-                        supportingContent = {
-                            Text(
-                                if (isActive) {
-                                    "Felvétel folyamatban…"
-                                } else {
-                                    Formatter.formatShortFileSize(context, item.sizeBytes)
-                                }
-                            )
-                        },
-                    )
-                    // A running recording can't be exported or deleted until it is finished
-                    if (!isActive) {
-                        Row {
-                            TextButton(onClick = { onExport(item.name) }) { Text("Exportálás") }
-                            TextButton(onClick = { nameToDelete = item.name }) { Text("Törlés") }
-                        }
+                if (openedRecording == null) {
+                    // CSV files are reported with various MIME types, the content is checked after opening
+                    OutlinedButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) {
+                        Text("Külső fájl megnyitása")
                     }
-                    HorizontalDivider()
+                    Text("Mentett felvételek", style = MaterialTheme.typography.titleMedium)
+                    if (state.storedRecordings.isEmpty()) Text("Még nincs felvétel.")
+                } else {
+                    OpenedRecordingHeader(
+                        fileName = state.fileName,
+                        recording = openedRecording,
+                        isGraphical = isGraphical,
+                        onGraphicalChange = { isGraphical = it },
+                        onClose = ::close,
+                        onExport = state.fileName?.takeIf { state.isStored }?.let { name -> { export(name) } },
+                    )
                 }
+            }
+        }
+
+        when {
+            openedRecording == null -> items(state.storedRecordings, key = { it.name }) { item ->
+                RecordingItem(
+                    item = item,
+                    isActive = item.name == activeRecordingName,
+                    onOpen = {
+                        scrollToTop()
+                        viewModel.openStored(item.name)
+                    },
+                    onExport = { export(item.name) },
+                    onDelete = { nameToDelete = item.name },
+                )
+            }
+
+            openedRecording.rows.isEmpty() -> item { Text("A felvételben nincs adat.") }
+
+            isGraphical -> item { RecordingCharts(openedRecording) }
+
+            else -> {
+                item { TextRow(CsvFormatter.HEADER.trim(), textScrollState, isHeader = true) }
+                items(openedRecording.rows) { row -> TextRow(row, textScrollState) }
             }
         }
     }
@@ -170,7 +181,7 @@ private fun RecordingList(
             confirmButton = {
                 TextButton(onClick = {
                     nameToDelete = null
-                    onDelete(name)
+                    viewModel.delete(name)
                 }) { Text("Törlés") }
             },
             dismissButton = {
@@ -180,50 +191,105 @@ private fun RecordingList(
     }
 }
 
-/** @param onExport null if the file can't be exported */
+/** Starts and stops the recording, which always contains both shoes. */
 @Composable
-private fun OpenedRecording(
-    fileName: String?,
-    recording: CsvRecording,
-    onClose: () -> Unit,
-    onExport: (() -> Unit)?,
-    modifier: Modifier = Modifier,
+private fun RecordingControls(
+    recording: RecordingState,
+    canRecord: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
 ) {
-    var isGraphical by rememberSaveable { mutableStateOf(true) }
-    BackHandler(onBack = onClose)
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onClose) { Text("← Lista") }
-            FilterChip(selected = isGraphical, onClick = { isGraphical = true }, label = { Text("Grafikus") })
-            FilterChip(selected = !isGraphical, onClick = { isGraphical = false }, label = { Text("Szöveg") })
+    Button(
+        onClick = if (recording.isActive) onStop else onStart,
+        enabled = recording.isActive || canRecord,
+    ) {
+        Text(if (recording.isActive) "Felvétel leállítása" else "CSV felvétel (mindkét cipő)")
+    }
+    if (recording.isActive || recording.samples.isNotEmpty()) {
+        val counts = ShoeSide.entries.joinToString(" · ") {
+            "${it.shortTitle}: ${recording.sampleCount(it)} minta"
         }
-        Text(fileName ?: "Névtelen fájl", style = MaterialTheme.typography.titleMedium)
-        onExport?.let { OutlinedButton(onClick = it) { Text("Exportálás a tárhelyre") } }
         Text(
-            "Minták: ${recording.rows.size} · csomagok: ${recording.packetCount} · " +
-                "elveszett: ${recording.lostPackets}",
+            (if (recording.isActive) "Felvétel folyamatban – " else "Utolsó felvétel – ") + counts,
+            color = if (recording.isActive) MaterialTheme.colorScheme.error else Color.Unspecified,
             style = MaterialTheme.typography.labelMedium,
         )
-        if (recording.invalidRows > 0) Text("Hibás, kihagyott sorok: ${recording.invalidRows}")
-        if (recording.isTruncated) Text("A fájl túl nagy, csak az eleje látható.")
-
-        when {
-            recording.rows.isEmpty() -> Text("A felvételben nincs adat.")
-            isGraphical -> RecordingCharts(recording, Modifier.weight(1f))
-            else -> RecordingText(recording, Modifier.weight(1f))
-        }
     }
 }
 
 @Composable
-private fun RecordingCharts(recording: CsvRecording, modifier: Modifier = Modifier) {
+private fun RecordingItem(
+    item: StoredRecording,
+    isActive: Boolean,
+    onOpen: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+
+    Column(modifier = Modifier.clickable(onClick = onOpen)) {
+        ListItem(
+            headlineContent = { Text(item.name.removeSuffix(".csv")) },
+            supportingContent = {
+                Text(
+                    if (isActive) {
+                        "Felvétel folyamatban…"
+                    } else {
+                        Formatter.formatShortFileSize(context, item.sizeBytes)
+                    }
+                )
+            },
+        )
+        // A running recording can't be exported or deleted until it is finished
+        if (!isActive) {
+            Row {
+                TextButton(onClick = onExport) { Text("Exportálás") }
+                TextButton(onClick = onDelete) { Text("Törlés") }
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+/** @param onExport null if the file can't be exported */
+@Composable
+private fun OpenedRecordingHeader(
+    fileName: String?,
+    recording: CsvRecording,
+    isGraphical: Boolean,
+    onGraphicalChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
+    onExport: (() -> Unit)?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onClose) { Text("← Lista") }
+            FilterChip(selected = isGraphical, onClick = { onGraphicalChange(true) }, label = { Text("Grafikus") })
+            FilterChip(selected = !isGraphical, onClick = { onGraphicalChange(false) }, label = { Text("Szöveg") })
+        }
+        Text(fileName ?: "Névtelen fájl", style = MaterialTheme.typography.titleMedium)
+        onExport?.let { OutlinedButton(onClick = it) { Text("Exportálás a tárhelyre") } }
+        ShoeSide.entries.forEach { side ->
+            val data = recording.side(side)
+            Text(
+                "${side.title}: ${data.sampleCount} minta · érkezett ${data.receivedPackets} · " +
+                    "elveszett ${data.lostPackets} csomag",
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        if (recording.invalidRows > 0) Text("Hibás, kihagyott sorok: ${recording.invalidRows}")
+        if (recording.isTruncated) Text("A fájl túl nagy, csak az eleje látható.")
+    }
+}
+
+@Composable
+private fun RecordingCharts(recording: CsvRecording) {
     var optionIndex by remember(recording) { mutableIntStateOf(0) }
     // Index of the first visible sample, fractional so that slow drags add up
     var position by remember(recording) { mutableFloatStateOf(0f) }
     var chartWidth by remember { mutableIntStateOf(0) }
 
-    val total = recording.samples.size
+    val total = recording.length
     val size = windowOptions[optionIndex]?.let { it * 1000 / ShoeProtocol.SAMPLE_PERIOD_MS } ?: total
     val maxStart = (total - size).coerceAtLeast(0)
     val start = position.toInt().coerceIn(0, maxStart)
@@ -241,28 +307,28 @@ private fun RecordingCharts(recording: CsvRecording, modifier: Modifier = Modifi
     val chartModifier = Modifier
         .onSizeChanged { chartWidth = it.width }
         .scrollable(pagingState, Orientation.Horizontal)
-    val visible = remember(recording, start, size) {
-        recording.samples.subList(start, minOf(start + size, total))
-    }
+    val end = minOf(start + size, total)
 
-    fun timeAt(indices: IntProgression): String {
-        val time: LocalDateTime? = indices.firstNotNullOfOrNull { recording.times[it] }
-        return time?.let { axisTimeFormat.format(it) }.orEmpty()
-    }
+    fun timeAt(slot: Int): String = recording.startTime
+        ?.plusNanos(slot.toLong() * ShoeProtocol.SAMPLE_PERIOD_MS * 1_000_000)
+        ?.let { axisTimeFormat.format(it) }
+        .orEmpty()
 
-    val window = ChartWindow(
-        samples = visible,
-        size = size,
-        startSlot = 0,
-        startLabel = timeAt(start until start + visible.size),
-        endLabel = timeAt(start + visible.size - 1 downTo start),
-    )
+    // Both shoes share the time axis, so their windows only differ in the samples
+    val windows = remember(recording, start, size) {
+        recording.sides.map { data ->
+            ChartWindow(
+                samples = data.samples.subList(start, end),
+                size = size,
+                startSlot = 0,
+                startLabel = timeAt(start),
+                endLabel = timeAt(end - 1),
+            )
+        }
+    }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 16.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -281,32 +347,31 @@ private fun RecordingCharts(recording: CsvRecording, modifier: Modifier = Modifi
                 style = MaterialTheme.typography.labelMedium,
             )
         }
-        PressureChart(window, chartModifier)
-        AccelerationChart(window, chartModifier)
+        // Right and left pressure first, then right and left acceleration
+        ShoeSide.entries.forEach { side ->
+            PressureChart(windows[side.ordinal], "${side.shortTitle} nyomás", chartModifier, compactChartHeight)
+        }
+        ShoeSide.entries.forEach { side ->
+            AccelerationChart(
+                windows[side.ordinal],
+                "${side.shortTitle} gyorsulás",
+                chartModifier,
+                compactChartHeight,
+            )
+        }
     }
 }
 
+/** A line of the text view, which is wider than the screen. */
 @Composable
-private fun RecordingText(recording: CsvRecording, modifier: Modifier = Modifier) {
-    // The rows are wider than the screen, so the whole table scrolls horizontally
-    Column(modifier = modifier.horizontalScroll(rememberScrollState())) {
-        val rowModifier = Modifier.width(620.dp)
-        Text(
-            CsvFormatter.HEADER.trim(),
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = rowModifier.padding(bottom = 4.dp),
-        )
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(recording.rows) { row ->
-                Text(
-                    row,
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    modifier = rowModifier,
-                )
-            }
-        }
-    }
+private fun TextRow(text: String, scrollState: ScrollState, isHeader: Boolean = false) {
+    Text(
+        text,
+        fontFamily = FontFamily.Monospace,
+        style = if (isHeader) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+        maxLines = 1,
+        modifier = Modifier
+            .horizontalScroll(scrollState)
+            .width(620.dp),
+    )
 }

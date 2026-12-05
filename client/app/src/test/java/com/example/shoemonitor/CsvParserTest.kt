@@ -6,42 +6,50 @@ import java.time.LocalDateTime
 
 class CsvParserTest {
 
-    private fun packetRows(number: Int, receivedAt: LocalDateTime): List<String> {
+    private val start = LocalDateTime.of(2026, 12, 5, 14, 0, 0)
+
+    private fun packetRows(side: Char, number: Int, afterMs: Long): List<String> {
         val samples = List(ShoeProtocol.SAMPLES_PER_PACKET) {
             SensorSample(pressure = listOf(1, 2, 3), accelerationG = listOf(0f, 1f, -0.5f))
         }
-        return CsvFormatter.format(SensorPacket('R', number, samples), receivedAt).trimEnd().lines()
+        val receivedAt = start.plusNanos(afterMs * 1_000_000)
+        return CsvFormatter.format(SensorPacket(side, number, samples), receivedAt).trimEnd().lines()
     }
 
-    private val start = LocalDateTime.of(2026, 12, 5, 14, 0, 0)
+    private fun parse(vararg packets: List<String>) =
+        CsvParser.parse((listOf(CsvFormatter.HEADER.trim()) + packets.flatMap { it }).asSequence())
 
     @Test
-    fun readsBackTheRecordedFileAndMarksLostPackets() {
-        val lines = listOf(CsvFormatter.HEADER.trim()) +
-            packetRows(255, start) +
-            packetRows(1, start.plusNanos(200_000_000)) +
-            "2026-12-05 14:00:00.3" // cut off last row
+    fun countsPacketsOfEachShoeSeparately() {
+        val recording = parse(
+            packetRows('R', 255, 0),
+            packetRows('L', 10, 50),
+            packetRows('R', 1, 200),
+            packetRows('L', 11, 150),
+            listOf("2026-12-05 14:00:00.3"), // cut off last row
+        )
 
-        val recording = CsvParser.parse(lines.asSequence())
-
-        assertEquals(20, recording.rows.size)
-        assertEquals(2, recording.packetCount)
-        assertEquals(1, recording.lostPackets)
+        val right = recording.side(ShoeSide.RIGHT)
+        val left = recording.side(ShoeSide.LEFT)
+        assertEquals(40, recording.rows.size)
         assertEquals(1, recording.invalidRows)
-        assertEquals(30, recording.samples.size)
-        assertEquals(10, recording.samples.count { it == null })
-        assertEquals(listOf(0f, 1f, -0.5f), recording.samples.last()!!.accelerationG)
+        assertEquals(2, right.receivedPackets)
+        assertEquals(1, right.lostPackets)
+        assertEquals(2, left.receivedPackets)
+        assertEquals(0, left.lostPackets)
+        // The right shoe has a gap for the lost packet, the left one starts 50 ms later
+        assertEquals(30, recording.length)
+        assertEquals(10, right.samples.count { it == null })
+        assertEquals(5, left.samples.indexOfFirst { it != null })
+        assertEquals(recording.length, left.samples.size)
     }
 
     @Test
-    fun showsLongOutageAsGapMeasuredByTime() {
-        val lines = listOf(CsvFormatter.HEADER.trim()) +
-            packetRows(3, start) +
-            packetRows(4, start.plusSeconds(5))
+    fun placesPacketAfterLongOutageByItsArrivalTime() {
+        val recording = parse(packetRows('R', 3, 0), packetRows('R', 4, 5_000))
 
-        val recording = CsvParser.parse(lines.asSequence())
-
-        assertEquals(500, recording.samples.count { it == null })
+        assertEquals(510, recording.length)
+        assertEquals(490, recording.side(ShoeSide.RIGHT).samples.count { it == null })
     }
 
     @Test(expected = IllegalArgumentException::class)

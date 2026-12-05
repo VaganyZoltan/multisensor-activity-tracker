@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
@@ -29,6 +30,11 @@ private val accelerationRanges = listOf(2f, 4f, 8f, ShoeProtocol.ACCELERATION_MA
 
 /** Above this many samples only the extremes of each group of samples are drawn */
 private const val MAX_DRAWN_BUCKETS = 600
+
+val defaultChartHeight = 200.dp
+
+/** Height used when the charts of both shoes are shown together */
+val compactChartHeight = 100.dp
 
 /** The visible part of a recording and its position on the time axis. */
 data class ChartWindow(
@@ -44,11 +50,13 @@ data class ChartWindow(
 @Composable
 fun PressureChart(
     window: ChartWindow,
+    title: String,
     modifier: Modifier = Modifier,
+    height: Dp = defaultChartHeight,
     headerAction: @Composable () -> Unit = {},
 ) {
     TimeChart(
-        title = "Nyomás",
+        title = title,
         labels = listOf("1", "2", "3"),
         window = window,
         valueOf = { sample, series -> sample.pressure[series].toFloat() },
@@ -56,6 +64,7 @@ fun PressureChart(
         maxValue = ShoeProtocol.PRESSURE_MAX.toFloat(),
         formatLimit = { it.toInt().toString() },
         modifier = modifier,
+        height = height,
         headerAction = headerAction,
     )
 }
@@ -63,7 +72,9 @@ fun PressureChart(
 @Composable
 fun AccelerationChart(
     window: ChartWindow,
+    title: String,
     modifier: Modifier = Modifier,
+    height: Dp = defaultChartHeight,
     headerAction: @Composable () -> Unit = {},
 ) {
     // Zoom to the largest value visible, so that small movements can be seen too
@@ -72,7 +83,7 @@ fun AccelerationChart(
         accelerationRanges.firstOrNull { it >= peak } ?: ShoeProtocol.ACCELERATION_MAX_G
     }
     TimeChart(
-        title = "Gyorsulás",
+        title = title,
         labels = listOf("X", "Y", "Z"),
         window = window,
         valueOf = { sample, series -> sample.accelerationG[series] },
@@ -80,6 +91,7 @@ fun AccelerationChart(
         maxValue = range,
         formatLimit = { "%+.0f g".format(it) },
         modifier = modifier,
+        height = height,
         headerAction = headerAction,
     )
 }
@@ -101,6 +113,7 @@ private fun TimeChart(
     maxValue: Float,
     formatLimit: (Float) -> String,
     modifier: Modifier = Modifier,
+    height: Dp = defaultChartHeight,
     headerAction: @Composable () -> Unit = {},
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -128,7 +141,7 @@ private fun TimeChart(
             Canvas(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(200.dp),
+                    .height(height),
             ) {
                 fun y(value: Float) = size.height * (maxValue - value) / (maxValue - minValue)
                 val step = size.width / (window.size - 1).coerceAtLeast(1)

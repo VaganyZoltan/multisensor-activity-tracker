@@ -8,12 +8,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -27,12 +28,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,42 +64,41 @@ private val goodColor = Color(0xFF43A047)
 private val warningColor = Color(0xFFFB8C00)
 private val badColor = Color(0xFFE53935)
 
-/** Free space at the top of the tab contents, so that the floating status doesn't cover them */
-internal val statusChipSpace = 64.dp
+/** Free space at the top of the tab contents, so that the floating statuses don't cover them */
+internal val statusChipSpace = 80.dp
 
 @Composable
 fun DeviceScreen(
-    connection: Connection,
-    onDisconnect: () -> Unit,
-    onReconnect: () -> Unit,
-    onBackToList: () -> Unit,
-    onStartRecording: () -> Unit,
-    onStopRecording: () -> Unit,
-    csvViewer: @Composable (Modifier) -> Unit,
+    state: BleUiState,
+    onDisconnect: (ShoeSide) -> Unit,
+    onReconnect: (ShoeSide) -> Unit,
+    onShowDeviceList: () -> Unit,
+    csvViewer: @Composable (LazyListState, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    // Snapshot shown on the chart while paused, receiving and recording continue in the meantime
-    var pausedReading by remember(connection.status == ConnectionStatus.CONNECTING) {
-        mutableStateOf<SensorReading?>(null)
-    }
-    // Number of samples the live chart is scrolled back from the newest one
-    var scrollBack by remember(connection.status == ConnectionStatus.CONNECTING) {
-        mutableFloatStateOf(0f)
-    }
+    // Snapshot of both shoes shown on the chart while paused, receiving and recording continue
+    var pausedReadings by remember { mutableStateOf<List<SensorReading?>?>(null) }
+    // Number of samples the live charts are scrolled back from the newest one
+    var scrollBack by remember { mutableFloatStateOf(0f) }
     val overviewScrollState = rememberScrollState()
     val chartScrollState = rememberScrollState()
+    val csvListState = rememberLazyListState()
 
     val tab = DeviceTab.entries[selectedTab]
-    val scrollState = when (tab) {
-        DeviceTab.OVERVIEW -> overviewScrollState
-        DeviceTab.CHART -> chartScrollState
-        DeviceTab.FOOT, DeviceTab.CSV -> null
+    // The floating statuses are only shown while the content is scrolled to the top
+    val isAtTop by remember(tab) {
+        derivedStateOf {
+            when (tab) {
+                DeviceTab.OVERVIEW -> overviewScrollState.value == 0
+                DeviceTab.CHART -> chartScrollState.value == 0
+                DeviceTab.FOOT -> true
+                DeviceTab.CSV -> csvListState.firstVisibleItemIndex == 0 &&
+                    csvListState.firstVisibleItemScrollOffset == 0
+            }
+        }
     }
-    // The floating status is only shown while the content is scrolled to the top
-    val isAtTop by remember(scrollState) {
-        derivedStateOf { scrollState == null || scrollState.value == 0 }
-    }
+    val liveReadings = state.shoes.map { it.sensor }
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(
@@ -105,65 +107,66 @@ fun DeviceScreen(
                 .fillMaxWidth(),
         ) {
             when (tab) {
-                DeviceTab.OVERVIEW -> OverviewTab(connection, overviewScrollState, Modifier.fillMaxSize())
+                DeviceTab.OVERVIEW -> OverviewTab(state.shoes, overviewScrollState, Modifier.fillMaxSize())
                 DeviceTab.CHART -> ChartTab(
-                    reading = pausedReading ?: connection.sensor,
-                    isPaused = pausedReading != null,
+                    shoes = state.shoes,
+                    readings = pausedReadings ?: liveReadings,
+                    isPaused = pausedReadings != null,
                     onTogglePause = {
-                        pausedReading = if (pausedReading == null) connection.sensor else null
+                        pausedReadings = if (pausedReadings == null) liveReadings else null
                         scrollBack = 0f
                     },
                     scrollBack = scrollBack,
                     onScrollBack = { delta ->
-                        // Scrolling back pauses the chart, so that the viewed part doesn't run away
-                        if (pausedReading == null && delta > 0) pausedReading = connection.sensor
-                        pausedReading?.let {
-                            scrollBack = (scrollBack + delta).coerceIn(0f, maxScrollBack(it.history).toFloat())
+                        // Scrolling back pauses the charts, so that the viewed part doesn't run away
+                        if (pausedReadings == null && delta > 0) pausedReadings = liveReadings
+                        pausedReadings?.let { paused ->
+                            val max = paused.maxOf { it?.let { reading -> maxScrollBack(reading.history) } ?: 0 }
+                            scrollBack = (scrollBack + delta).coerceIn(0f, max.toFloat())
                         }
                     },
-                    isRecording = connection.isRecording,
-                    canRecord = connection.status == ConnectionStatus.CONNECTED && connection.hasSensorService,
-                    recordedSamples = connection.recordedSamples,
-                    onToggleRecording = if (connection.isRecording) onStopRecording else onStartRecording,
                     scrollState = chartScrollState,
                     modifier = Modifier.fillMaxSize(),
                 )
 
                 DeviceTab.FOOT -> FootTab(
-                    reading = connection.sensor,
+                    right = state.shoe(ShoeSide.RIGHT).sensor,
+                    left = state.shoe(ShoeSide.LEFT).sensor,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = statusChipSpace - 16.dp),
                 )
 
-                DeviceTab.CSV -> csvViewer(Modifier.fillMaxSize())
+                DeviceTab.CSV -> csvViewer(csvListState, Modifier.fillMaxSize())
             }
 
             // Qualified, because the ColumnScope variant would be picked up here otherwise
-            connection.batteryLevel?.let { level ->
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isAtTop,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp),
-                ) {
-                    BatteryChip(level)
-                }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isAtTop,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp),
+            ) {
+                BatteryChip(state.shoes)
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = isAtTop,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp),
+                    .padding(4.dp),
             ) {
-                ConnectionChip(connection, onDisconnect, onReconnect, onBackToList)
+                ConnectionChip(state.shoes, onDisconnect, onReconnect, onShowDeviceList)
             }
         }
 
-        val warning = connection.error ?: if (connection.isWeak) "Gyenge kapcsolat" else null
-        warning?.let { message ->
+        // Every problem gets its own line, so that they can't hide each other
+        val warnings = listOfNotNull(state.message) +
+            state.shoes.mapNotNull { shoe -> shoe.warning?.let { "${shoe.side.title}: $it" } }
+        if (warnings.isNotEmpty()) {
             Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                Text(message, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    warnings.forEach { Text(it) }
+                }
             }
         }
 
@@ -180,46 +183,49 @@ fun DeviceScreen(
     }
 }
 
-/** Small floating connection status, the available actions appear after tapping it. */
+/** Small floating connection status of both shoes, the available actions appear after tapping it. */
 @Composable
 private fun ConnectionChip(
-    connection: Connection,
-    onDisconnect: () -> Unit,
-    onReconnect: () -> Unit,
-    onBackToList: () -> Unit,
+    shoes: List<ShoeState>,
+    onDisconnect: (ShoeSide) -> Unit,
+    onReconnect: (ShoeSide) -> Unit,
+    onShowDeviceList: () -> Unit,
 ) {
     var isMenuOpen by remember { mutableStateOf(false) }
-    val isBusy = connection.status == ConnectionStatus.SEARCHING ||
-        connection.status == ConnectionStatus.CONNECTING ||
-        connection.status == ConnectionStatus.DISCOVERING ||
-        connection.status == ConnectionStatus.RECONNECTING
 
     Box {
         ElevatedCard(onClick = { isMenuOpen = true }) {
             ChipContent {
-                if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
-                } else {
-                    StatusDot(
-                        when {
-                            connection.isWeak -> warningColor
-                            connection.status == ConnectionStatus.CONNECTED -> goodColor
-                            else -> badColor
-                        }
+                shoes.forEach { shoe ->
+                    val isBusy = shoe.status == ConnectionStatus.SEARCHING ||
+                        shoe.status == ConnectionStatus.CONNECTING ||
+                        shoe.status == ConnectionStatus.DISCOVERING ||
+                        shoe.status == ConnectionStatus.RECONNECTING
+                    val status = when (shoe.status) {
+                        ConnectionStatus.SEARCHING -> "Keresés…"
+                        ConnectionStatus.CONNECTING -> "Csatlakozás…"
+                        ConnectionStatus.DISCOVERING -> "Felderítés…"
+                        ConnectionStatus.CONNECTED -> if (shoe.isWeak) "Gyenge jel" else "Csatlakozva"
+                        ConnectionStatus.RECONNECTING -> "Újracsatlakozás…"
+                        ConnectionStatus.DISCONNECTED -> "Nincs kapcsolat"
+                    }
+                    ChipRow(
+                        indicator = {
+                            if (isBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 2.dp)
+                            } else {
+                                StatusDot(
+                                    when {
+                                        shoe.isWeak -> warningColor
+                                        shoe.status == ConnectionStatus.CONNECTED -> goodColor
+                                        else -> badColor
+                                    }
+                                )
+                            }
+                        },
+                        text = "${shoe.side.deviceName} · $status",
                     )
                 }
-                val status = when (connection.status) {
-                    ConnectionStatus.SEARCHING -> "Keresés…"
-                    ConnectionStatus.CONNECTING -> "Csatlakozás…"
-                    ConnectionStatus.DISCOVERING -> "Felderítés…"
-                    ConnectionStatus.CONNECTED -> "Csatlakozva"
-                    ConnectionStatus.RECONNECTING -> "Újracsatlakozás…"
-                    ConnectionStatus.DISCONNECTED -> "Nincs kapcsolat"
-                }
-                Text(
-                    "${connection.name ?: "Névtelen eszköz"} · $status",
-                    style = MaterialTheme.typography.labelLarge,
-                )
             }
         }
 
@@ -228,42 +234,66 @@ private fun ConnectionChip(
                 isMenuOpen = false
                 action()
             }
-            if (connection.status == ConnectionStatus.DISCONNECTED) {
-                DropdownMenuItem(text = { Text("Újracsatlakozás") }, onClick = menuAction(onReconnect))
-            } else {
-                DropdownMenuItem(text = { Text("Lecsatlakozás") }, onClick = menuAction(onDisconnect))
+            shoes.forEach { shoe ->
+                if (shoe.status == ConnectionStatus.DISCONNECTED) {
+                    DropdownMenuItem(
+                        text = { Text("${shoe.side.title}: újracsatlakozás") },
+                        onClick = menuAction { onReconnect(shoe.side) },
+                    )
+                } else {
+                    DropdownMenuItem(
+                        text = { Text("${shoe.side.title}: lecsatlakozás") },
+                        onClick = menuAction { onDisconnect(shoe.side) },
+                    )
+                }
             }
-            DropdownMenuItem(text = { Text("Eszközlista") }, onClick = menuAction(onBackToList))
+            DropdownMenuItem(text = { Text("Eszközlista") }, onClick = menuAction(onShowDeviceList))
         }
     }
 }
 
-/** Floating battery level in the same style as the connection status. */
+/** Floating battery levels in the same style as the connection status. */
 @Composable
-private fun BatteryChip(level: Int) {
+private fun BatteryChip(shoes: List<ShoeState>) {
     // The clickable status card reserves a larger touch target, this keeps the two cards aligned
     ElevatedCard(modifier = Modifier.minimumInteractiveComponentSize()) {
         ChipContent {
-            StatusDot(
-                when {
+            shoes.forEach { shoe ->
+                val level = shoe.batteryLevel
+                val color = when {
+                    level == null -> MaterialTheme.colorScheme.outline
                     level > 30 -> goodColor
                     level > 15 -> warningColor
                     else -> badColor
                 }
-            )
-            Text("Akku $level%", style = MaterialTheme.typography.labelLarge)
+                ChipRow(
+                    indicator = { StatusDot(color) },
+                    text = "${shoe.side.shortTitle} akku ${level?.let { "$it%" } ?: "–"}",
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ChipContent(content: @Composable RowScope.() -> Unit) {
+private fun ChipContent(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ChipRow(indicator: @Composable () -> Unit, text: String) {
     Row(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    ) {
+        indicator()
+        Text(text, style = MaterialTheme.typography.labelMedium)
+    }
 }
 
 @Composable
@@ -275,59 +305,52 @@ private fun StatusDot(color: Color) {
     )
 }
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun DeviceScreenPreview() {
-    val samples = List(ShoeProtocol.SAMPLES_PER_PACKET) {
-        SensorSample(pressure = listOf(200, 2000, 4092), accelerationG = listOf(0.1f, -0.5f, 1f))
-    }
-    ShoeMonitorTheme {
-        DeviceScreen(
-            connection = Connection(
-                name = "Shoe_R",
-                address = "00:11:22:33:44:55",
-                status = ConnectionStatus.CONNECTED,
-                hasSensorService = true,
-                batteryLevel = 87,
-                sensor = SensorReading.next(null, SensorPacket('R', 0, samples)),
-            ),
-            onDisconnect = {},
-            onReconnect = {},
-            onBackToList = {},
-            onStartRecording = {},
-            onStopRecording = {},
-            csvViewer = {},
-        )
-    }
-}
-
-@Composable
-private fun OverviewTab(connection: Connection, scrollState: ScrollState, modifier: Modifier = Modifier) {
+private fun OverviewTab(shoes: List<ShoeState>, scrollState: ScrollState, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(scrollState)
             .padding(start = 16.dp, end = 16.dp, top = statusChipSpace, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (connection.status == ConnectionStatus.CONNECTED && !connection.hasSensorService) {
-            Text("Ezen az eszközön nem található a cipő szenzorszolgáltatása.")
+        shoes.forEach { shoe ->
+            // Keeps the expanded state of the two shoes apart
+            key(shoe.side) { ShoeSection(shoe) }
         }
-        if (connection.sensor == null) {
-            Text(
-                when (connection.status) {
-                    ConnectionStatus.SEARCHING -> "A ${connection.name} eszköz keresése…"
-                    ConnectionStatus.DISCONNECTED ->
-                        "Nincs kapcsolat. Újracsatlakozni a jobb felső panelről lehet."
+    }
+}
 
-                    else -> "Várakozás szenzoradatokra…"
-                }
-            )
-        }
-        connection.sensor?.let { SensorCard(it) }
-        // There is nothing to show until a device has been found
-        if (connection.address.isNotEmpty()) {
-            DeviceInfoCard(connection.address, connection.deviceInfo)
+/** Frame around everything belonging to one shoe. */
+@Composable
+private fun ShoeSection(shoe: ShoeState) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(shoe.side.title, style = MaterialTheme.typography.titleLarge)
+            if (shoe.status == ConnectionStatus.CONNECTED && !shoe.hasSensorService) {
+                Text("Ezen az eszközön nem található a cipő szenzorszolgáltatása.")
+            }
+            val reading = shoe.sensor
+            if (reading != null) {
+                SensorCard(reading)
+            } else {
+                Text(
+                    when (shoe.status) {
+                        ConnectionStatus.SEARCHING -> "A ${shoe.side.deviceName} eszköz keresése…"
+                        ConnectionStatus.DISCONNECTED ->
+                            "Nincs kapcsolat. Újracsatlakozni a jobb felső panelről lehet."
+
+                        else -> "Várakozás szenzoradatokra…"
+                    }
+                )
+            }
+            // There is nothing to show until a device has been found
+            if (shoe.address.isNotEmpty()) {
+                DeviceInfoCard(shoe.address, shoe.deviceInfo)
+            }
         }
     }
 }
@@ -384,18 +407,12 @@ private fun SignedBar(fraction: Float, modifier: Modifier = Modifier) {
 private fun SensorCard(reading: SensorReading) {
     // The current values only show the newest sample, every sample is visible on the chart tab
     val sample = reading.packet.samples.last()
-    val side = when (reading.packet.side) {
-        'L' -> "Bal cipő"
-        'R' -> "Jobb cipő"
-        else -> "Ismeretlen oldal"
-    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(side, style = MaterialTheme.typography.titleMedium)
             sample.pressure.forEachIndexed { index, value ->
                 Text("Nyomás ${index + 1}: $value")
                 LinearProgressIndicator(
@@ -417,9 +434,43 @@ private fun SensorCard(reading: SensorReading) {
                 style = MaterialTheme.typography.labelMedium,
             )
             Text(
-                "Csomagok: ${reading.receivedPackets} · elveszett: ${reading.lostPackets}",
+                "Csomagok: érkezett ${reading.receivedPackets} · elveszett ${reading.lostPackets}",
                 style = MaterialTheme.typography.labelMedium,
             )
         }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun DeviceScreenPreview() {
+    val samples = List(ShoeProtocol.SAMPLES_PER_PACKET) {
+        SensorSample(pressure = listOf(200, 2000, 4092), accelerationG = listOf(0.1f, -0.5f, 1f))
+    }
+    ShoeMonitorTheme {
+        DeviceScreen(
+            state = BleUiState(
+                shoes = listOf(
+                    ShoeState(
+                        side = ShoeSide.RIGHT,
+                        status = ConnectionStatus.CONNECTED,
+                        address = "00:11:22:33:44:55",
+                        hasSensorService = true,
+                        batteryLevel = 87,
+                        sensor = SensorReading.next(null, SensorPacket('R', 0, samples)),
+                        isSignalStalled = true,
+                    ),
+                    ShoeState(
+                        side = ShoeSide.LEFT,
+                        status = ConnectionStatus.RECONNECTING,
+                        error = "Kapcsolat megszakadt",
+                    ),
+                ),
+            ),
+            onDisconnect = {},
+            onReconnect = {},
+            onShowDeviceList = {},
+            csvViewer = { _, _ -> },
+        )
     }
 }
