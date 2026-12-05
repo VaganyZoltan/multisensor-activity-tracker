@@ -14,12 +14,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -33,8 +38,12 @@ private val blePermissions: Array<String> =
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
+/** Actions which need the Bluetooth permissions and Bluetooth turned on */
+private enum class BleAction { SCAN, CONNECT }
+
 class MainActivity : ComponentActivity() {
     private val viewModel: BleViewModel by viewModels()
+    private val csvViewModel: CsvViewerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +53,11 @@ class MainActivity : ComponentActivity() {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     BleApp(
                         viewModel = viewModel,
-                        modifier = Modifier.padding(innerPadding)
+                        csvViewModel = csvViewModel,
+                        modifier = Modifier
+                            .padding(innerPadding)
+                            // So that the navigation bar doesn't apply the same insets again
+                            .consumeWindowInsets(innerPadding)
                     )
                 }
             }
@@ -58,22 +71,31 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun BleApp(viewModel: BleViewModel, modifier: Modifier = Modifier) {
+fun BleApp(viewModel: BleViewModel, csvViewModel: CsvViewerViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsState()
+    val csvState by csvViewModel.state.collectAsState()
     val context = LocalContext.current
+
+    // The action to continue with after returning from a system dialog
+    var pendingAction by rememberSaveable { mutableStateOf(BleAction.CONNECT) }
+
+    fun perform() = when (pendingAction) {
+        BleAction.SCAN -> viewModel.startScan()
+        BleAction.CONNECT -> viewModel.reconnect()
+    }
 
     val enableBluetoothLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
         if (viewModel.isBluetoothEnabled) {
-            viewModel.startScan()
+            perform()
         } else {
-            viewModel.showMessage("A kereséshez kapcsold be a Bluetooth-t")
+            viewModel.showMessage("A folytatáshoz kapcsold be a Bluetooth-t")
         }
     }
 
     // Must only be called once the permissions are granted
-    fun scanIfReady() {
+    fun performIfReady() {
         val locationManager = context.getSystemService(LocationManager::class.java)
         when {
             !viewModel.isBluetoothEnabled ->
@@ -84,7 +106,7 @@ fun BleApp(viewModel: BleViewModel, modifier: Modifier = Modifier) {
                 !LocationManagerCompat.isLocationEnabled(locationManager) ->
                 viewModel.showMessage("A kereséshez kapcsold be a helymeghatározást")
 
-            else -> viewModel.startScan()
+            else -> perform()
         }
     }
 
@@ -92,33 +114,46 @@ fun BleApp(viewModel: BleViewModel, modifier: Modifier = Modifier) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         if (results.isNotEmpty() && results.values.all { it }) {
-            scanIfReady()
+            performIfReady()
         } else {
             viewModel.showMessage("Hiányzó engedély. Add meg az alkalmazás beállításaiban.")
         }
     }
 
-    fun onStartScan() {
+    fun request(action: BleAction) {
+        pendingAction = action
         val granted = blePermissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
-        if (granted) scanIfReady() else permissionLauncher.launch(blePermissions)
+        if (granted) performIfReady() else permissionLauncher.launch(blePermissions)
+    }
+
+    LaunchedEffect(Unit) {
+        if (viewModel.consumeAutoConnect()) request(BleAction.CONNECT)
     }
 
     val connection = state.connection
     if (connection == null) {
+        BackHandler(onBack = viewModel::showDeviceScreen)
         ScanScreen(
             state = state,
-            onStartScan = ::onStartScan,
+            onStartScan = { request(BleAction.SCAN) },
             onStopScan = viewModel::stopScan,
             onConnect = viewModel::connect,
+            onBack = viewModel::showDeviceScreen,
             modifier = modifier,
         )
     } else {
-        BackHandler(onBack = viewModel::disconnect)
         DeviceScreen(
             connection = connection,
-            onDisconnect = viewModel::disconnect,
+            onDisconnect = viewModel::closeConnection,
+            onReconnect = { request(BleAction.CONNECT) },
+            onBackToList = viewModel::disconnect,
+            onStartRecording = viewModel::startRecording,
+            onStopRecording = viewModel::stopRecording,
+            csvViewer = { tabModifier ->
+                CsvViewerTab(csvViewModel, csvState, connection.recordingName, tabModifier)
+            },
             modifier = modifier,
         )
     }

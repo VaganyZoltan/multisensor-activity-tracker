@@ -6,11 +6,25 @@ import java.util.UUID
 
 /** GATT identifiers and packet format of the shoe firmware. */
 object ShoeProtocol {
+    /** Advertised name of the shoe the app connects to on startup */
+    const val DEFAULT_DEVICE_NAME = "Shoe_R"
+
     val SENSOR_SERVICE: UUID = shortUuid(0x1523)
     val SENSOR_CHARACTERISTIC: UUID = shortUuid(0x1524)
     val BATTERY_SERVICE: UUID = shortUuid(0x180F)
     val BATTERY_LEVEL_CHARACTERISTIC: UUID = shortUuid(0x2A19)
     val CLIENT_CONFIG_DESCRIPTOR: UUID = shortUuid(0x2902)
+    val DEVICE_INFORMATION_SERVICE: UUID = shortUuid(0x180A)
+
+    /** Characteristics of the Device Information Service with their display names */
+    val DEVICE_INFO_FIELDS: Map<UUID, String> = linkedMapOf(
+        shortUuid(0x2A29) to "Gyártó",
+        shortUuid(0x2A24) to "Modell",
+        shortUuid(0x2A25) to "Sorozatszám",
+        shortUuid(0x2A27) to "Hardververzió",
+        shortUuid(0x2A26) to "Firmware-verzió",
+        shortUuid(0x2A28) to "Szoftververzió",
+    )
 
     const val REQUESTED_MTU = 247
 
@@ -20,6 +34,21 @@ object ShoeProtocol {
     const val PACKET_SIZE = HEADER_SIZE + SAMPLES_PER_PACKET * SAMPLE_SIZE
 
     const val PRESSURE_MAX = 4092
+
+    const val SAMPLE_PERIOD_MS = 10
+
+    /** Length of the live chart: 5 seconds */
+    const val LIVE_WINDOW_SAMPLES = 5000 / SAMPLE_PERIOD_MS
+
+    /** Length of the stored history: the live chart can be scrolled back by 10 seconds */
+    const val HISTORY_SIZE = LIVE_WINDOW_SAMPLES + 10_000 / SAMPLE_PERIOD_MS
+
+    /** The connection is considered weak if this many packets are lost within the window */
+    const val WEAK_LOST_PACKETS = 5
+    const val WEAK_WINDOW_SAMPLES = 3000 / SAMPLE_PERIOD_MS
+
+    /** The connection is also considered weak if no packet arrives for this long */
+    const val WEAK_SILENCE_MS = 1000L
 
     /** Raw accelerometer value corresponding to 1 g */
     private const val LSB_PER_G = 2048f
@@ -56,13 +85,27 @@ data class SensorReading(
     val packet: SensorPacket,
     val receivedPackets: Int,
     val lostPackets: Int,
+    /** The latest samples, oldest first, [ShoeProtocol.SAMPLE_PERIOD_MS] apart. Null marks a lost sample. */
+    val history: List<SensorSample?>,
 ) {
+    /** True if many packets have been lost recently */
+    val isLossy: Boolean
+        get() = history.takeLast(ShoeProtocol.WEAK_WINDOW_SAMPLES).count { it == null } >=
+            ShoeProtocol.WEAK_LOST_PACKETS * ShoeProtocol.SAMPLES_PER_PACKET
+
     companion object {
-        /** Adds a new packet to the statistics, detecting gaps in the 0-255 packet counter. */
+        /** Adds a new packet to the history and statistics, detecting gaps in the 0-255 packet counter. */
         fun next(previous: SensorReading?, packet: SensorPacket): SensorReading {
-            if (previous == null) return SensorReading(packet, receivedPackets = 1, lostPackets = 0)
+            if (previous == null) return SensorReading(packet, 1, 0, packet.samples)
             val gap = (packet.number - previous.packet.number - 1) and 0xFF
-            return SensorReading(packet, previous.receivedPackets + 1, previous.lostPackets + gap)
+            val lostSamples = List<SensorSample?>(gap * ShoeProtocol.SAMPLES_PER_PACKET) { null }
+            return SensorReading(
+                packet = packet,
+                receivedPackets = previous.receivedPackets + 1,
+                lostPackets = previous.lostPackets + gap,
+                history = (previous.history + lostSamples + packet.samples)
+                    .takeLast(ShoeProtocol.HISTORY_SIZE),
+            )
         }
     }
 }

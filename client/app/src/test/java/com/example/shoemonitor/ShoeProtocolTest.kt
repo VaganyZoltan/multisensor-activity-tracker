@@ -43,5 +43,31 @@ class ShoeProtocolTest {
 
         assertEquals(2, second.receivedPackets)
         assertEquals(2, second.lostPackets)
+        // Two received and two lost packets, the lost samples are marked with null
+        assertEquals(40, second.history.size)
+        assertEquals(20, second.history.count { it == null })
+    }
+
+    @Test
+    fun detectsWeakConnectionFromRecentLosses() {
+        fun packet(number: Int) = ShoeProtocol.parsePacket(packetBytes(number))!!
+        var reading = SensorReading.next(null, packet(0))
+        // Four lost packets are still tolerated, the fifth one is too much
+        reading = SensorReading.next(reading, packet(5))
+        assertEquals(false, reading.isLossy)
+        reading = SensorReading.next(reading, packet(7))
+        assertEquals(true, reading.isLossy)
+
+        // Recovers after three seconds without losses
+        for (number in 8..37) reading = SensorReading.next(reading, packet(number))
+        assertEquals(false, reading.isLossy)
+    }
+
+    @Test
+    fun keepsOnlyTheLatestSamples() {
+        var reading: SensorReading? = null
+        repeat(200) { reading = SensorReading.next(reading, ShoeProtocol.parsePacket(packetBytes(it))!!) }
+
+        assertEquals(ShoeProtocol.HISTORY_SIZE, reading!!.history.size)
     }
 }
