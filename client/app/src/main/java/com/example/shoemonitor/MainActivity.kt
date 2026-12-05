@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.example.shoemonitor.ui.theme.ShoeMonitorTheme
+import kotlinx.coroutines.delay
 
 private val blePermissions: Array<String> =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -46,6 +47,9 @@ private val requestedPermissions: Array<String> =
         blePermissions
     }
 
+/** How long the loading screen is shown when the app is opened */
+private const val LOADING_SCREEN_MS = 1_500L
+
 /** Actions which need the Bluetooth permissions and Bluetooth turned on */
 private enum class BleAction { SCAN, CONNECT_ALL, CONNECT_RIGHT, CONNECT_LEFT }
 
@@ -58,15 +62,25 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             ShoeMonitorTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    BleApp(
-                        controller = controller,
-                        csvViewModel = csvViewModel,
-                        modifier = Modifier
-                            .padding(innerPadding)
-                            // So that the navigation bar doesn't apply the same insets again
-                            .consumeWindowInsets(innerPadding)
-                    )
+                // Saveable, so that a rotation doesn't show the loading screen again
+                var isLoading by rememberSaveable { mutableStateOf(true) }
+                if (isLoading) {
+                    LaunchedEffect(Unit) {
+                        delay(LOADING_SCREEN_MS)
+                        isLoading = false
+                    }
+                    LoadingScreen()
+                } else {
+                    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                        BleApp(
+                            controller = controller,
+                            csvViewModel = csvViewModel,
+                            modifier = Modifier
+                                .padding(innerPadding)
+                                // So that the navigation bar doesn't apply the same insets again
+                                .consumeWindowInsets(innerPadding)
+                        )
+                    }
                 }
             }
         }

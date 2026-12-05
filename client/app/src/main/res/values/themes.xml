@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.ShoeMonitor" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.ShoeMonitor" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- Visible while the app is starting, instead of a white screen -->
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
 </resources>
