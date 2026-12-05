@@ -5,6 +5,9 @@
  * (1 byte: ID of the shoe, 2 bytes / analog channel data)
  */
 
+#include <zephyr/devicetree.h>
+#include <ble.h>
+
 #include <ble_gap.h>
 #include <ble_gatts.h>
 #include <ble_types.h>
@@ -36,6 +39,8 @@
 #include <board-config.h>
 
 
+#define APP_RAM_START DT_REG_ADDR(DT_CHOSEN(zephyr_sram))
+
 // Shoe side ID (L or R)
 #define SIDE 'R'
 
@@ -65,7 +70,7 @@
 
 // CTRl4 and CTRL5 configuration values
 #define CTRL4_CFG 0x20 // BDU
-#define CTRL5_CFG 0x83 // ODR = 100 Hz, BW = ODR/2, Sensitivity = +-16g
+#define CTRL5_CFG 0x97 // ODR = 200 Hz, BW = ODR/4, Sensitivity = +-16g
 
 // First data output register address, auto increment will be used to read all 6 data registers
 #define DATA_ADR 0x28 
@@ -74,6 +79,9 @@
 
 // Required instances for BLE
 LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL); // Configure logging
+
+static uint32_t drop_pack = 0; // Counter for dropped packets, if the BLE connection is not ready to send data
+
 
 // ==== I2C magic ====
 
@@ -250,7 +258,7 @@ typedef struct send_data {
 typedef struct send_data_bulk {
 	char side; // Shoe ID (L or R).
 	uint8_t packet_num; // Packet number (0-255)
-	send_data data[6]; // 6 packets of sensor and accelerometer values
+	send_data data[10]; // 10 packets of sensor and accelerometer values
 } send_data_bulk;
 
 static send_data_bulk new_values_bulk;
@@ -262,8 +270,8 @@ void rf_init(void)
 	nrf_gpio_cfg_output(RF_SEL);
 	nrf_gpio_cfg_output(RF_EN);
 
-	nrf_gpio_pin_write(RF_SEL, RF_INT);
-	nrf_gpio_pin_write(RF_EN, RF_ENABLE);
+	nrf_gpio_pin_write(RF_SEL, 0);
+	nrf_gpio_pin_write(RF_EN, 1);
 }
 
 // Initialize battery measurement enabling pin
@@ -316,7 +324,11 @@ const send_data_bulk sens_init_bulk = {
 	.data[2] = sens_init,
 	.data[3] = sens_init,
 	.data[4] = sens_init,
-	.data[5] = sens_init
+	.data[5] = sens_init,
+	.data[6] = sens_init,
+	.data[7] = sens_init,
+	.data[8] = sens_init,
+	.data[9] = sens_init
 };
 
 // Sensor characteristic and descriptor attributes
@@ -398,6 +410,7 @@ static void on_ble_evt(const ble_evt_t *evt, void *ctx)
 		if (nrf_err) {
 			LOG_ERR("Failed to set system attributes, nrf_error %#x", nrf_err);
 		}
+		drop_pack = 0; // Reset dropped packet counter on new connection
 		break;
 
 	case BLE_GAP_EVT_DISCONNECTED:
@@ -536,10 +549,12 @@ void data_send(void)
 	// LOG_INF("Pressure values: %d, %d, %d", new_values.sens_val[0], new_values.sens_val[1], new_values.sens_val[2]);
 	// LOG_INF("Accelerometer values: X=%d, Y=%d, Z=%d", acc_data_x, acc_data_y, acc_data_z);
 
-	if (in_packet_counter >= 6) {
+	if (in_packet_counter >= 10) {
 		in_packet_counter = 0;
 
 		new_values_bulk.packet_num = packet_counter;
+
+		packet_counter++;
 
 		// BLE GATT data structure encapsulating the new measurement values
 		ble_gatts_value_t new_data = {
@@ -585,11 +600,8 @@ void data_send(void)
 				err = sd_ble_gatts_hvx(conn_handle, &new_notif);
 				if (err) {
 					LOG_ERR("GATT notification error: %#x", err);
-				}
-				else
-				{
-					packet_counter++;
-					LOG_INF("Notification sent, packet number: %d", packet_counter);
+					drop_pack++;
+					LOG_INF("Total dropped packets: %d", drop_pack);
 				}
 			}
 		}
@@ -708,8 +720,8 @@ uint32_t adc_init(void)
 	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2) | (1UL << 3);
 
 	// Activating simple mode in non-blocking manner (this requires the handler function)
-	// 12bit resolution, 4x oversampling
-	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_4X, data_update);
+	// 12bit resolution, 16x oversampling
+	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_16X, data_update);
     if (err) {
         return err;
     }
@@ -871,6 +883,19 @@ int main(void)
 
 	LOG_INF("SoftDevice enabled");
 
+
+
+	// ble_cfg_t ble_cfg = {0};
+	// ble_cfg.conn_cfg.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG;
+	// ble_cfg.conn_cfg.params.gatts_conn_cfg.hvn_tx_queue_size = 16;
+
+	// nrf_err = sd_ble_cfg_set(BLE_CONN_CFG_GATTS, &ble_cfg, APP_RAM_START);
+	// if (nrf_err) {
+    // 	LOG_ERR("HVN queue config failed: %#x", nrf_err);
+	// }
+
+
+
 	// Enabling bluetooth
 	err = nrf_sdh_ble_enable(CONFIG_NRF_SDH_BLE_CONN_TAG);
 	if (err) {
@@ -944,7 +969,7 @@ int main(void)
 	}
 
 	// Fast timer for ADC measurement triggering
-    err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(1000), NULL);
+    err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
         return err;
