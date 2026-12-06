@@ -58,7 +58,7 @@ private enum class DeviceTab(val title: String, val icon: Int) {
     CHART("Grafikon", R.drawable.ic_tab_chart),
     FOOT("Talp", R.drawable.ic_tab_foot),
     SPRAIN("Bokaficam", R.drawable.ic_tab_risk),
-    CSV("CSV", R.drawable.ic_tab_file),
+    LOG("Napló", R.drawable.ic_tab_file),
 }
 
 private val goodColor = Color(0xFF43A047)
@@ -100,7 +100,7 @@ fun DeviceScreen(
                 DeviceTab.CHART -> chartScrollState.value == 0
                 DeviceTab.FOOT -> true
                 DeviceTab.SPRAIN -> sprainScrollState.value == 0
-                DeviceTab.CSV -> csvListState.firstVisibleItemIndex == 0 &&
+                DeviceTab.LOG -> csvListState.firstVisibleItemIndex == 0 &&
                     csvListState.firstVisibleItemScrollOffset == 0
             }
         }
@@ -166,7 +166,7 @@ fun DeviceScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                DeviceTab.CSV -> csvViewer(csvListState, Modifier.fillMaxSize())
+                DeviceTab.LOG -> csvViewer(csvListState, Modifier.fillMaxSize())
             }
 
             // Qualified, because the ColumnScope variant would be picked up here otherwise
@@ -212,7 +212,8 @@ fun DeviceScreen(
                     selected = tab == item,
                     onClick = { selectedTab = item.ordinal },
                     icon = { Icon(painterResource(item.icon), contentDescription = null) },
-                    label = { Text(item.title) },
+                    // Smaller, so that the longest title doesn't touch the edge of the screen
+                    label = { Text(item.title, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                 )
             }
         }

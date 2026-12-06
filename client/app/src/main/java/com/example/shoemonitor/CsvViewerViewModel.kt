@@ -7,14 +7,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
-import java.io.InputStream
 
 data class CsvViewerState(
     val storedRecordings: List<StoredRecording> = emptyList(),
@@ -22,7 +25,9 @@ data class CsvViewerState(
     val fileName: String? = null,
     /** True if the opened file is one of [storedRecordings], so it can be exported */
     val isStored: Boolean = false,
-    val recording: CsvRecording? = null,
+    val recording: CsvIndex? = null,
+    /** The samples shown, loaded from the file for the requested position */
+    val window: RecordingWindow? = null,
     val message: String? = null,
     val error: String? = null,
 )
@@ -38,6 +43,41 @@ class CsvViewerViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var loadJob: Job? = null
 
+    /** Copy of a file from outside the app, which is needed because it is read repeatedly in parts */
+    private var externalCopy: File? = null
+
+    private class WindowRequest(val recording: CsvIndex, val start: Int, val size: Int)
+
+    private val windowRequest = MutableStateFlow<WindowRequest?>(null)
+
+    init {
+        viewModelScope.launch {
+            // A newer request replaces the one still being read, so dragging stays smooth
+            windowRequest.filterNotNull().collectLatest { request ->
+                val result = withContext(Dispatchers.IO) {
+                    val context = currentCoroutineContext()
+                    try {
+                        request.recording.readWindow(request.start, request.size) { context.ensureActive() }
+                    } catch (e: IOException) {
+                        null
+                    }
+                }
+                _state.update {
+                    when {
+                        it.recording !== request.recording -> it
+                        result == null -> it.copy(error = "Olvasási hiba")
+                        else -> it.copy(window = result)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Requests the samples from [start] on, the result arrives in [CsvViewerState.window]. */
+    fun showWindow(recording: CsvIndex, start: Int, size: Int) {
+        windowRequest.value = WindowRequest(recording, start, size)
+    }
+
     fun refresh() {
         viewModelScope.launch {
             val recordings = withContext(Dispatchers.IO) { store.list() }
@@ -46,7 +86,7 @@ class CsvViewerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun openStored(name: String) {
-        load(isStored = true) { name to store.file(name).inputStream() }
+        load(isStored = true) { name to store.file(name) }
     }
 
     /** Opens a file from outside of the app. */
@@ -56,13 +96,18 @@ class CsvViewerViewModel(application: Application) : AndroidViewModel(applicatio
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
             val input = resolver.openInputStream(uri) ?: throw IOException("A fájl nem nyitható meg")
-            name to input
+            val copy = File.createTempFile("opened", ".csv", getApplication<Application>().cacheDir)
+            input.use { source -> copy.outputStream().use { source.copyTo(it) } }
+            externalCopy = copy
+            name to copy
         }
     }
 
     /** Returns from the opened file to the list. */
     fun close() {
         loadJob?.cancel()
+        windowRequest.value = null
+        deleteExternalCopy()
         _state.update { CsvViewerState(storedRecordings = it.storedRecordings) }
     }
 
@@ -95,15 +140,23 @@ class CsvViewerViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** @param open returns the name and the content of the file */
-    private fun load(isStored: Boolean, open: () -> Pair<String?, InputStream>) {
+    private fun deleteExternalCopy() {
+        externalCopy?.delete()
+        externalCopy = null
+    }
+
+    /** @param open returns the name and the file to read */
+    private fun load(isStored: Boolean, open: () -> Pair<String?, File>) {
         loadJob?.cancel()
+        windowRequest.value = null
+        deleteExternalCopy()
         _state.update { CsvViewerState(storedRecordings = it.storedRecordings, isLoading = true) }
         loadJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val (name, input) = open()
-                    val recording = input.bufferedReader().useLines { CsvParser.parse(it) }
+                    val context = currentCoroutineContext()
+                    val (name, file) = open()
+                    val recording = CsvParser.index(file) { context.ensureActive() }
                     CsvViewerState(fileName = name, isStored = isStored, recording = recording)
                 } catch (e: IOException) {
                     CsvViewerState(error = "Olvasási hiba: ${e.message}")

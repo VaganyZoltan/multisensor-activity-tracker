@@ -30,6 +30,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,8 +51,23 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
-/** Selectable chart widths in seconds, null shows the whole recording */
-private val windowOptions = listOf(5, 30, null)
+/**
+ * Selectable chart widths in seconds. Only this much is read from the file at a time,
+ * so even recordings of hours can be opened.
+ */
+private val windowOptions = listOf(5, 30, 300)
+
+/** The shown part of a recording and what is needed to move it. */
+private class ViewWindow(
+    val optionIndex: Int,
+    /** Number of samples shown */
+    val size: Int,
+    /** Index of the first sample shown */
+    val start: Int,
+    val maxStart: Int,
+    /** Length of the recording in samples */
+    val total: Int,
+)
 
 private val axisTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
@@ -106,6 +122,19 @@ fun CsvViewerTab(
     val openedRecording = state.recording
     if (openedRecording != null) BackHandler(onBack = ::close)
 
+    var optionIndex by remember(openedRecording) { mutableIntStateOf(0) }
+    // Index of the first visible sample, fractional so that slow drags add up
+    var position by remember(openedRecording) { mutableFloatStateOf(0f) }
+    val windowSize = windowOptions[optionIndex] * 1000 / ShoeProtocol.SAMPLE_PERIOD_MS
+    val total = openedRecording?.length ?: 0
+    val maxStart = (total - windowSize).coerceAtLeast(0)
+    val viewWindow = ViewWindow(optionIndex, windowSize, position.toInt().coerceIn(0, maxStart), maxStart, total)
+    if (openedRecording != null) {
+        LaunchedEffect(openedRecording, viewWindow.start, windowSize) {
+            viewModel.showWindow(openedRecording, viewWindow.start, windowSize)
+        }
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -154,13 +183,29 @@ fun CsvViewerTab(
                 )
             }
 
-            openedRecording.rows.isEmpty() -> item { Text("A felvételben nincs adat.") }
+            openedRecording.rowCount == 0 -> item { Text("A felvételben nincs adat.") }
 
-            isGraphical -> item { RecordingCharts(openedRecording) }
+            isGraphical -> item {
+                RecordingCharts(
+                    recording = openedRecording,
+                    window = state.window,
+                    view = viewWindow,
+                    position = position,
+                    onPositionChange = { position = it },
+                    onOptionChange = { optionIndex = it },
+                )
+            }
 
             else -> {
+                item {
+                    WindowControls(
+                        view = viewWindow,
+                        onPositionChange = { position = it },
+                        onOptionChange = { optionIndex = it },
+                    )
+                }
                 item { TextRow(CsvFormatter.HEADER.trim(), textScrollState, isHeader = true) }
-                items(openedRecording.rows) { row -> TextRow(row, textScrollState) }
+                items(state.window?.rows.orEmpty()) { row -> TextRow(row, textScrollState) }
             }
         }
     }
@@ -221,7 +266,7 @@ private fun RecordingItem(
 @Composable
 private fun OpenedRecordingHeader(
     fileName: String?,
-    recording: CsvRecording,
+    recording: CsvIndex,
     isGraphical: Boolean,
     onGraphicalChange: (Boolean) -> Unit,
     onClose: () -> Unit,
@@ -244,36 +289,35 @@ private fun OpenedRecordingHeader(
             )
         }
         if (recording.invalidRows > 0) Text("Hibás, kihagyott sorok: ${recording.invalidRows}")
-        if (recording.isTruncated) Text("A fájl túl nagy, csak az eleje látható.")
+        if (recording.isTruncated) Text("A felvétel túl hosszú (24 óra felett), csak az eleje látható.")
     }
 }
 
 @Composable
-private fun RecordingCharts(recording: CsvRecording) {
-    var optionIndex by remember(recording) { mutableIntStateOf(0) }
-    // Index of the first visible sample, fractional so that slow drags add up
-    var position by remember(recording) { mutableFloatStateOf(0f) }
+private fun RecordingCharts(
+    recording: CsvIndex,
+    window: RecordingWindow?,
+    view: ViewWindow,
+    position: Float,
+    onPositionChange: (Float) -> Unit,
+    onOptionChange: (Int) -> Unit,
+) {
     var chartWidth by remember { mutableIntStateOf(0) }
-
-    val total = recording.length
-    val size = windowOptions[optionIndex]?.let { it * 1000 / ShoeProtocol.SAMPLE_PERIOD_MS } ?: total
-    val maxStart = (total - size).coerceAtLeast(0)
-    val start = position.toInt().coerceIn(0, maxStart)
 
     // Unlike a plain drag, this also keeps moving after a flick
     val pagingState = rememberScrollableState { pixels ->
         if (chartWidth == 0) return@rememberScrollableState 0f
-        val samplesPerPixel = size.toFloat() / chartWidth
-        val previous = position.coerceIn(0f, maxStart.toFloat())
+        val samplesPerPixel = view.size.toFloat() / chartWidth
+        val previous = position.coerceIn(0f, view.maxStart.toFloat())
         // The chart follows the finger: dragging to the left shows the later samples
-        position = (previous - pixels * samplesPerPixel).coerceIn(0f, maxStart.toFloat())
+        val next = (previous - pixels * samplesPerPixel).coerceIn(0f, view.maxStart.toFloat())
+        onPositionChange(next)
         // Only the used part is reported, so that a flick stops at the ends
-        (previous - position) / samplesPerPixel
+        (previous - next) / samplesPerPixel
     }
     val chartModifier = Modifier
         .onSizeChanged { chartWidth = it.width }
         .scrollable(pagingState, Orientation.Horizontal)
-    val end = minOf(start + size, total)
 
     fun timeAt(slot: Int): String = recording.startTime
         ?.plusNanos(slot.toLong() * ShoeProtocol.SAMPLE_PERIOD_MS * 1_000_000)
@@ -281,14 +325,14 @@ private fun RecordingCharts(recording: CsvRecording) {
         .orEmpty()
 
     // Both shoes share the time axis, so their windows only differ in the samples
-    val windows = remember(recording, start, size) {
-        recording.sides.map { data ->
+    val windows = remember(recording, window) {
+        window?.sides?.map { samples ->
             ChartWindow(
-                samples = data.samples.subList(start, end),
-                size = size,
+                samples = samples,
+                size = window.size,
                 startSlot = 0,
-                startLabel = timeAt(start),
-                endLabel = timeAt(end - 1),
+                startLabel = timeAt(window.start),
+                endLabel = timeAt(window.start + (samples.size - 1).coerceAtLeast(0)),
             )
         }
     }
@@ -297,34 +341,65 @@ private fun RecordingCharts(recording: CsvRecording) {
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            windowOptions.forEachIndexed { index, seconds ->
-                FilterChip(
-                    selected = optionIndex == index,
-                    onClick = { optionIndex = index },
-                    label = { Text(seconds?.let { "$it s" } ?: "Teljes") },
+        WindowControls(view, onPositionChange, onOptionChange)
+        if (windows == null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else {
+            // Right and left pressure first, then right and left acceleration
+            ShoeSide.entries.forEach { side ->
+                PressureChart(windows[side.ordinal], "${side.shortTitle} nyomás", chartModifier, compactChartHeight)
+            }
+            ShoeSide.entries.forEach { side ->
+                AccelerationChart(
+                    windows[side.ordinal],
+                    "${side.shortTitle} gyorsulás",
+                    chartModifier,
+                    compactChartHeight,
                 )
             }
         }
-        if (maxStart > 0) {
-            fun seconds(samples: Int) = samples * ShoeProtocol.SAMPLE_PERIOD_MS / 1000
-            Text(
-                "Lapozz a grafikonon húzva · ${seconds(start)}–${seconds(start + size)} s / ${seconds(total)} s",
-                style = MaterialTheme.typography.labelMedium,
+    }
+}
+
+/** The width of the shown part and a slider to move it along the whole recording. */
+@Composable
+private fun WindowControls(
+    view: ViewWindow,
+    onPositionChange: (Float) -> Unit,
+    onOptionChange: (Int) -> Unit,
+) {
+    fun duration(samples: Int): String {
+        val seconds = samples.toLong() * ShoeProtocol.SAMPLE_PERIOD_MS / 1000
+        val hours = seconds / 3600
+        val minutes = seconds / 60 % 60
+        return if (hours > 0) {
+            "%d:%02d:%02d".format(hours, minutes, seconds % 60)
+        } else {
+            "%02d:%02d".format(minutes, seconds % 60)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            windowOptions.forEachIndexed { index, seconds ->
+                FilterChip(
+                    selected = view.optionIndex == index,
+                    onClick = { onOptionChange(index) },
+                    label = { Text(if (seconds < 60) "$seconds s" else "${seconds / 60} perc") },
+                )
+            }
+        }
+        if (view.maxStart > 0) {
+            Slider(
+                value = view.start.toFloat(),
+                onValueChange = onPositionChange,
+                valueRange = 0f..view.maxStart.toFloat(),
             )
         }
-        // Right and left pressure first, then right and left acceleration
-        ShoeSide.entries.forEach { side ->
-            PressureChart(windows[side.ordinal], "${side.shortTitle} nyomás", chartModifier, compactChartHeight)
-        }
-        ShoeSide.entries.forEach { side ->
-            AccelerationChart(
-                windows[side.ordinal],
-                "${side.shortTitle} gyorsulás",
-                chartModifier,
-                compactChartHeight,
-            )
-        }
+        Text(
+            "${duration(view.start)} – ${duration(minOf(view.start + view.size, view.total))} / ${duration(view.total)}",
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 

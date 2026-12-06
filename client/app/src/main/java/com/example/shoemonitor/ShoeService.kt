@@ -58,6 +58,10 @@ class ShoeService : Service() {
             // The Bluetooth permission has been revoked
             stopSelf()
             return START_NOT_STICKY
+        } catch (e: IllegalStateException) {
+            // Android 12 and newer don't allow starting a foreground service from the background
+            stopSelf()
+            return START_NOT_STICKY
         }
         acquireWakeLock()
         // Without an intent the system has restarted the service after killing the process
@@ -134,7 +138,11 @@ class ShoeService : Service() {
 
     companion object {
         fun start(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, ShoeService::class.java))
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, ShoeService::class.java))
+            } catch (e: IllegalStateException) {
+                // Not allowed from the background, the connections work until the process is alive
+            }
         }
     }
 }

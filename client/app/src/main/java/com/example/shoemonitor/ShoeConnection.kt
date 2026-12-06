@@ -30,6 +30,9 @@ private const val BLUETOOTH_OFF_MESSAGE = "Bluetooth kikapcsolva"
 /** Pause between two searches while restoring a connection, as Android limits how often a scan may start */
 private const val SEARCH_PAUSE_MS = 10_000L
 
+/** Time given to the disconnection to reach the shoe before the GATT client is closed */
+private const val CLOSE_DELAY_MS = 300L
+
 /** Connecting to two devices at once fails sometimes, so the first connection is retried */
 private const val INITIAL_RETRIES = 2
 
@@ -113,10 +116,12 @@ class ShoeConnection(
         openGatt(device)
     }
 
-    /** Connects to the last used device, or searches for the shoe if there was none yet. */
+    /**
+     * Searches for the shoe by its name. The last used device isn't reused on purpose: there can be
+     * more shoes with the same name, and one chosen earlier may be the wrong or an absent one.
+     */
     fun reconnect() {
-        val device = lastDevice
-        if (device != null) connect(device) else searchAndConnect()
+        searchAndConnect()
     }
 
     /** Closes the connection on the user's request. */
@@ -258,8 +263,13 @@ class ShoeConnection(
     private fun releaseGatt() {
         silenceJob?.cancel()
         isNewLink = true
-        gatt?.disconnect()
-        gatt?.close()
+        val old = gatt
+        if (old != null) {
+            old.disconnect()
+            // Closing right away can leave the link open on some phones, so the shoe would
+            // keep thinking it is connected and wouldn't advertise for another device
+            mainHandler.postDelayed({ old.close() }, CLOSE_DELAY_MS)
+        }
         gatt = null
         isDiscoveryStarted = false
         pendingOperations.clear()

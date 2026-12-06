@@ -254,7 +254,7 @@ class ShoeController private constructor(private val application: Application) {
         val file = try {
             recordingStore.createFile("cipok")
         } catch (e: IOException) {
-            showMessage("CSV mentési hiba: ${e.message}")
+            showMessage("Naplómentési hiba: ${e.message}")
             return
         }
         var newRecorder: CsvRecorder? = null
@@ -263,7 +263,7 @@ class ShoeController private constructor(private val application: Application) {
             onError = { error ->
                 mainHandler.post {
                     if (recorder === newRecorder) stopRecording()
-                    showMessage("CSV mentési hiba: ${error.message}")
+                    showMessage("Naplómentési hiba: ${error.message}")
                 }
             },
         )

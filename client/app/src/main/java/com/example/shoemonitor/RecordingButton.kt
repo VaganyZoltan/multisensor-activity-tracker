@@ -66,7 +66,7 @@ fun RecordingButton(
         }
         val status = when {
             recording.isActive -> "Naplózás folyamatban – $counts"
-            recording.samples.isNotEmpty() -> "Mentve a CSV fülre – $counts"
+            recording.samples.isNotEmpty() -> "Mentve a Naplóba – $counts"
             !canRecord -> "A naplózáshoz csatlakoztass legalább egy cipőt"
             else -> null
         }

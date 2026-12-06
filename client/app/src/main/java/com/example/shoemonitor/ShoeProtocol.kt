@@ -48,7 +48,8 @@ object ShoeProtocol {
     private const val SAMPLE_SIZE = 12
     const val PACKET_SIZE = HEADER_SIZE + SAMPLES_PER_PACKET * SAMPLE_SIZE
 
-    const val PRESSURE_MAX = 4092
+    /** The firmware sends 3755 - ADC value (4/4 gain, 0.9 V reference, 3.3 V supply limit) */
+    const val PRESSURE_MAX = 3755
 
     const val SAMPLE_PERIOD_MS = 10
 
@@ -79,8 +80,8 @@ object ShoeProtocol {
         val number = buffer.get().toInt() and 0xFF
         val samples = List(SAMPLES_PER_PACKET) {
             SensorSample(
-                // The firmware sends 4092 - ADC value as uint16, which wraps around
-                // if the ADC reads above 4092. Reading it as signed turns that into 0.
+                // The firmware sends 3755 - ADC value as uint16, which wraps around
+                // if the ADC reads above 3755. Reading it as signed turns that into 0.
                 pressure = List(3) { buffer.short.toInt().coerceAtLeast(0) },
                 accelerationG = List(3) { buffer.short / LSB_PER_G },
             )
