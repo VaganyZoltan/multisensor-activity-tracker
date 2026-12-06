@@ -266,8 +266,8 @@ void rf_init(void)
 	nrf_gpio_cfg_output(RF_SEL);
 	nrf_gpio_cfg_output(RF_EN);
 
-	nrf_gpio_pin_write(RF_SEL, 0);
-	nrf_gpio_pin_write(RF_EN, 1);
+	nrf_gpio_pin_write(RF_SEL, RF_INT); // Internal antenna selected
+	nrf_gpio_pin_write(RF_EN, RF_ENABLE);
 }
 
 // Initialize battery measurement enabling pin
@@ -515,8 +515,6 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 			// Calculate the battery voltage from the ADC reading
 			uint32_t measured_voltage = ((uint32_t)p_data[3] * 5400) >> 12; // Battery voltage: measured value x2
 
-			LOG_INF("Measured raw data: %d, Measured voltage: %d mV", p_data[3], measured_voltage);
-
 			// Find the closest battery level based on the measured voltage
 			typedef struct {
 				uint16_t battery_voltage;
@@ -549,8 +547,6 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 					battery_level = 0; // If voltage is below the lowest threshold, set battery level to 0%
 				}
 			}
-
-			LOG_INF("Battery voltage: %d mV, Battery level: %d%%", measured_voltage, battery_level);
 
 			err = ble_bas_battery_level_update(&ble_bas, conn_handle, battery_level);
 			if (err) {
