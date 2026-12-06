@@ -1,28 +1,39 @@
 /*
- * Reads 4 analog inputs and sends the data through BLE GATT service with the identification of the shoe (L or R)
- *
- * Packet size (matching the previously written client software requirements): 9 bytes
- * (1 byte: ID of the shoe, 2 bytes / analog channel data)
- */
+ * Firmaware for the multisensor sports tracking shoe project.
+ * Reads data from 3 pressure sensors and a 3-axis accelerometer, and sends it via BLE GATT notifications.
+ * Written by: Zoltán Vágány
+ * Copyright of example code snippets: (c) 2024 Nordic Semiconductor ASA
+*/
 
 
+
+/* ======= Includes ======= */
+
+// BLE and SoftDevice includes
 #include <ble_gap.h>
 #include <ble_gatts.h>
 #include <ble_types.h>
-#include <nrf_soc.h>
 #include <bm/softdevice_handler/nrf_sdh.h>
 #include <bm/softdevice_handler/nrf_sdh_ble.h>
 #include <bm/bluetooth/ble_adv.h>
 #include <bm/bluetooth/services/ble_bas.h>
 #include <bm/bluetooth/services/ble_dis.h>
 
+// Logging includes
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
 
+// Blocking wait function includes
 #include <zephyr/kernel.h> /* k_busy_wait() */
 #include <zephyr/sys_clock.h> /* USEC_PER_MSEC */
 
+// Basic includes
+#include <nrf_soc.h>
 #include <hal/nrf_gpio.h>
+#include <board-config.h>
+#include <zephyr/irq.h>
+#include <bm/bm_timer.h>
+#include <bm/bm_buttons.h> // For future use if the buttons are used
 
 // ADC driver
 #include <nrfx_saadc.h>
@@ -31,17 +42,14 @@
 // I2C driver
 #include <nrfx_twim.h>
 
-#include <zephyr/irq.h>
-#include <bm/bm_timer.h>
-#include <bm/bm_buttons.h> // For future use if the buttons are used
-#include <board-config.h>
 
+
+/* ======= Defines ======= */
 
 // Shoe side ID (L or R)
 #define SIDE 'L'
 
-// The new client software will only need 3 pressure values
-// +1 channel for battery measurement
+// 3 pressure sensors and a battery voltage measurement, so 4 channels in total
 #define CHANNELS 4
 #define SAMPLES_IN_BUFFER CHANNELS
 
@@ -49,8 +57,11 @@
 // BLE soft device related calls must be higher priority (4 is the BLE GATT update and notif functions)
 #define IRQ_PRIORITY 5
 
+// Define maximum battery percentage for BAS config
+#define CONFIG_APP_BATTERY_LEVEL_MAX 100
 
-// ===== LIS2DUXS12 sensor adresses =====
+
+/* === LIS2DUXS12 sensor defines === */
 
 // LIS2DUXS12 I2C address
 #define LIS_ADR 0x18 
@@ -73,13 +84,38 @@
 
 
 
-// Required instances for BLE
-LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL); // Configure logging
+/* ======= Logging ======= */
 
-static uint32_t drop_pack = 0; // Counter for dropped packets, if the BLE connection is not ready to send data
+// Configure logging
+LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL); 
+
+// Counter for dropped packets, if the BLE connection is not ready to send data
+static uint32_t drop_pack = 0; 
 
 
-// ==== I2C magic ====
+
+/*======= Flags ======= */
+
+// Battery measurement enabling flag
+static volatile bool battery_measurement_active = 0;
+
+
+
+/* ======= Timer instances ======= */
+
+// ADC samoplling trigger timer
+static struct bm_timer sample_timer;
+
+// Battery measurement enabling and settling timer for the battery voltage measurement
+static struct bm_timer battery_timer;
+static struct bm_timer battery_settle_timer;
+
+// Status LED timer for turning off the LED after boot
+static struct bm_timer led_timer;
+
+
+
+/* ======= I2C and LIS2DUXS12 configuration ======= */
 
 // Data ready flag
 static volatile bool dready = 0;
@@ -94,7 +130,6 @@ static uint8_t data_reg_address = DATA_ADR;
 
 // Bulk write to CTRL4 and CTRL5 registers with auto increment
 static uint8_t ctrl_reg_set [] = {CTRL4_ADR, CTRL4_CFG, CTRL5_CFG}; 
-
 
 // Transfer parameters for I2C to wake up the sensor and check the configuration
 static nrfx_twim_xfer_desc_t i2c_wake_desc = {
@@ -136,6 +171,39 @@ ISR_DIRECT_DECLARE(twim_direct_isr)
 	return 0;
 }
 
+// TWIM init and start
+int twim_start(void)
+{
+	int err;
+
+	// I2C configuration with the actual physical pins and the predefined priority
+	nrfx_twim_config_t twim_config = NRFX_TWIM_DEFAULT_CONFIG(I2C_SCL, I2C_SDA);
+	twim_config.interrupt_priority = IRQ_PRIORITY;
+	twim_config.frequency = NRF_TWIM_FREQ_400K; // I2C fast mode (400 kHz)
+
+	// We need to connect the IRQ manually
+	IRQ_DIRECT_CONNECT(NRFX_IRQ_NUMBER_GET(BOARD_APP_TWIM_INST),
+			   IRQ_PRIORITY,
+			   twim_direct_isr, 0);
+
+	irq_enable(NRFX_IRQ_NUMBER_GET(BOARD_APP_TWIM_INST));
+
+	// Initialize the TWIM instance
+	err = nrfx_twim_init(&i2c_inst, &twim_config, twim_handler, NULL);
+
+	if (err) {
+		return err;
+	}
+
+	LOG_INF("TWIM init was successful.");
+
+	// Enable the TWIM instance
+	nrfx_twim_enable(&i2c_inst);
+
+	LOG_INF("TWIM enabled.");
+
+	return 0;
+}
 
 // LIS2DUXS12 sensor wake up and check configuration
 int lisdux_wake(void)
@@ -164,6 +232,7 @@ int lisdux_wake(void)
 		return err;
 	}
 
+	// Wait before the next check (max 1 ms)
 	k_busy_wait(1 * USEC_PER_MSEC);
 
 	int timeout_ms = 1000; // 1 second timeout
@@ -181,6 +250,7 @@ int lisdux_wake(void)
 		if (timeout_ms == 0) {
 			return -2; // Timeout
 		}
+		// Repeat the check every 1 ms until the sensor responds or timeout occurs
 		k_busy_wait(1 * USEC_PER_MSEC);
 		timeout_ms -= 1;
 	}
@@ -223,75 +293,48 @@ int lisdux_config(void)
 	return 0;
 }
 
-// ============
 
 
-static uint8_t in_packet_counter = 0; // Packet counter for the bulk data structure
-static uint8_t packet_counter = 0; // Packet counter for the bulk data structure
+/* ======= Data structures and variables ======= */
 
+// Packet counter for counting rows in the bulk data structure
+static uint8_t in_packet_counter = 0;
 
-// Define maximum battery percentage for BAS config
-#define CONFIG_APP_BATTERY_LEVEL_MAX 100
+// Packet counter for each bulk data structure sent via BLE notifications
+static uint8_t packet_counter = 0;
 
 // Buffer for the ADC channels
 static nrf_saadc_value_t adc_buffer[SAMPLES_IN_BUFFER];
 
-// Battery measurement enabling flag
-static volatile bool battery_measurement_active = 0;
-
-// Timer instances: ADC sampling and enabling battery measurement
-static struct bm_timer sample_timer;
-static struct bm_timer battery_timer;
-static struct bm_timer battery_settle_timer;
-static struct bm_timer led_timer;
-
-// BLE data structure definition
+// One row the bulk data structure definition for 3 pressure sensors and 3 accelerometer values
 typedef struct send_data {
 	uint16_t sens_val[3]; // Sensor values
 	int16_t accel_values[3]; // Accelerometer values
 } send_data;
 
+//Bulk data structure definition for 10 rows of sensor and accelerometer values
 typedef struct send_data_bulk {
 	char side; // Shoe ID (L or R).
 	uint8_t packet_num; // Packet number (0-255)
 	send_data data[10]; // 10 packets of sensor and accelerometer values
 } send_data_bulk;
 
+// Variable to hold the new values to be sent via BLE notifications
 static send_data_bulk new_values_bulk;
 
-// Initialize radio enable and antenna select pins on board
-// Default init values: internal antenna selected, antenna enabled
-void rf_init(void)
-{
-	nrf_gpio_cfg_output(RF_SEL);
-	nrf_gpio_cfg_output(RF_EN);
-
-	nrf_gpio_pin_write(RF_SEL, RF_INT); // Internal antenna selected
-	nrf_gpio_pin_write(RF_EN, RF_ENABLE);
-}
-
-// Initialize battery measurement enabling pin
-// Default init value: measurement enabled (for instant battery feedback after boot)
-int battery_meas_init(void)
-{
-	int err;
-	nrf_gpio_cfg_output(VBAT_EN);
-
-	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
-
-	// Start a single-shot timer to allow the battery measurement to settle before reading
-	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
-    if (err) {
-        LOG_ERR("Timer start failed: %d", err);
-    }
-}
 
 
-BLE_ADV_DEF(ble_adv); // BLE advertising instance
+
+/* ======= BLE configuration and base functions ======= */
+
+// BLE advertising instance
+BLE_ADV_DEF(ble_adv); 
+
 // BLE_BAS is a predefined GATT service in the Bluetooth standard
-BLE_BAS_DEF(ble_bas); // BLE battery service instance
+BLE_BAS_DEF(ble_bas);
 
-// Custom UUIDs
+
+/* === Custom UUID === */
 
 // Service
 const ble_uuid_t serv_uuid = {
@@ -299,7 +342,7 @@ const ble_uuid_t serv_uuid = {
 	.type = BLE_UUID_TYPE_BLE,
 };
 
-// Sensor characteristic
+// Sensor data characteristic
 const ble_uuid_t sens_uuid = {
 	.uuid = 0x1524,
 	.type = BLE_UUID_TYPE_BLE,
@@ -309,7 +352,7 @@ const ble_uuid_t sens_uuid = {
 static uint16_t serv_handle;
 static ble_gatts_char_handles_t sens_handle;
 
-// Init user data
+// One row of initial user data
 const send_data sens_init = {
 	.sens_val[0] = 0,
 	.sens_val[1] = 0,
@@ -319,6 +362,7 @@ const send_data sens_init = {
 	.accel_values[2] = 0,
 };
 
+// Bulk data structure with 10 rows of initial user data
 const send_data_bulk sens_init_bulk = {
 	.side = SIDE,
 	.packet_num = 0,
@@ -334,7 +378,7 @@ const send_data_bulk sens_init_bulk = {
 	.data[9] = sens_init
 };
 
-// Sensor characteristic and descriptor attributes
+// Sensor data characteristic and descriptor attributes
 const ble_gatts_attr_md_t char_atr = {
 	.read_perm = { // Read permission, no security needed
 		.sm = 1,
@@ -343,7 +387,7 @@ const ble_gatts_attr_md_t char_atr = {
 	.vloc = BLE_GATTS_VLOC_STACK, // User data location
 };
 
-// Sensor characteristic parameters
+// Sensor data characteristic parameters
 static ble_gatts_attr_t sens_data = {
 	.p_uuid = &sens_uuid,
 	.p_attr_md = &char_atr,
@@ -352,7 +396,7 @@ static ble_gatts_attr_t sens_data = {
 	.p_value = (uint8_t*) &sens_init_bulk, // init user data
 };
 
-// Sensor descriptor value
+// Sensor data characteristic descriptor value
 const uint8_t sens_char_name[] = "Sensor Status";
 
 // CCCD attributes (for notifications), should be writeable (client subscribing for notification)
@@ -368,7 +412,7 @@ const ble_gatts_attr_md_t cccd_atr = {
 	.vloc = BLE_GATTS_VLOC_STACK,
 };
 
-// Sens characteristic metadata including descriptor
+// Sensor data characteristic metadata including descriptor
 const ble_gatts_char_md_t sens_md = {
 	.char_props = { // Enable read and notify operations
 		.read = 1,
@@ -381,7 +425,7 @@ const ble_gatts_char_md_t sens_md = {
 	.p_cccd_md = &cccd_atr,
 };
 
-// Init custom GATT service and characteristic using data structures above
+// Initialize custom GATT service and characteristic using data structures above
 uint32_t custom_gatt_init(void)
 {
 	uint32_t err = sd_ble_gatts_service_add(BLE_GATTS_SRVC_TYPE_PRIMARY, &serv_uuid, &serv_handle);
@@ -480,6 +524,108 @@ static void ble_bas_evt_handler(struct ble_bas *bas, const struct ble_bas_evt *e
 		break;
 	}
 }
+
+
+
+/* ========= ADC Configuration ========= */
+
+// ADC configuration function (SAADC: Successive Approximation ADC)
+uint32_t adc_init(void)
+{
+    uint32_t err;
+
+	// Configuring hardware interrupt for SAADC
+    IRQ_DIRECT_CONNECT(NRFX_IRQ_NUMBER_GET(NRF_SAADC), IRQ_PRIORITY, nrfx_saadc_irq_handler, 0);
+
+    // SAADC init with SAADC interrupt priority
+    err = nrfx_saadc_init(IRQ_PRIORITY);
+    if (err) {
+        return err;
+	}
+
+	// Pressure sensor channels configuration
+    nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN0, 0); // Channel parameter macro for quick setup (pin, channel id)
+	channel0.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
+	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 1);
+	channel1.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
+	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 2);
+	channel2.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
+
+	// Battery voltage measurement
+	nrfx_saadc_channel_t channel3 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN7, 3);
+	channel3.channel_config.gain = NRF_SAADC_GAIN1_3; // Reference voltage: 0,9V, Gain: 1/3, Max input voltage: 2,7V
+
+    // Channel configs
+    err = nrfx_saadc_channel_config(&channel0);
+    if (err) {
+        return err;
+	}
+
+	err = nrfx_saadc_channel_config(&channel1);
+    if (err) {
+        return err;
+	}
+
+	err = nrfx_saadc_channel_config(&channel2);
+    if (err) {
+        return err;
+	}
+
+	err = nrfx_saadc_channel_config(&channel3);
+    if (err) {
+        return err;
+	}
+
+	// Bitmask for used channels (0, 1, 2, 3)
+	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2) | (1UL << 3);
+
+	// Activating simple mode in non-blocking manner (this requires the handler function)
+	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_16X, data_update); // 12bit resolution, 16x oversampling
+    if (err) {
+        return err;
+    }
+
+	return 0;
+}
+
+
+
+/* ======= Custom initialization functions ======= */
+
+// Initialize radio enable and antenna select pins on board
+void rf_init(void)
+{
+	nrf_gpio_cfg_output(RF_SEL);
+	nrf_gpio_cfg_output(RF_EN);
+
+	nrf_gpio_pin_write(RF_SEL, RF_INT); // Internal antenna selected
+	nrf_gpio_pin_write(RF_EN, RF_ENABLE); // Antenna enabled
+}
+
+// Initialize battery measurement enabling pin
+int battery_meas_init(void)
+{
+	int err;
+	nrf_gpio_cfg_output(VBAT_EN);
+
+	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN); // Measurement enabled (for instant battery feedback after boot)
+
+	// Start a single-shot timer to allow the battery measurement to settle before reading
+	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
+    if (err) {
+        LOG_ERR("Timer start failed: %d", err);
+    }
+}
+
+// Initialize the status LED pin
+static void led_init(void)
+{
+	nrf_gpio_cfg_output(USER_LED);
+}
+
+
+
+/* ========= Data Update and BLE sending functions ========= */
 
 // Update BLE data
 void data_update(nrfx_saadc_evt_t const *p_event)
@@ -641,9 +787,10 @@ void data_send(void)
 	}
 }
 
-// ==== I2C magic again ====
 
-// TWIM handler
+
+/* ========= I2C Handler ========= */
+
 void twim_handler (nrfx_twim_event_t const *p_event, void *p_context)
 {
 	switch (p_event->type) {
@@ -668,103 +815,9 @@ void twim_handler (nrfx_twim_event_t const *p_event, void *p_context)
 	}
 }
 
-// TWIM init and start
-int twim_start(void)
-{
-	int err;
-
-	// I2C configuration with the actual physical pins and the predefined priority
-	nrfx_twim_config_t twim_config = NRFX_TWIM_DEFAULT_CONFIG(I2C_SCL, I2C_SDA);
-	twim_config.interrupt_priority = IRQ_PRIORITY;
-	twim_config.frequency = NRF_TWIM_FREQ_400K; // I2C fast mode (400 kHz)
-
-	// We need to connect the IRQ manually
-	IRQ_DIRECT_CONNECT(NRFX_IRQ_NUMBER_GET(BOARD_APP_TWIM_INST),
-			   IRQ_PRIORITY,
-			   twim_direct_isr, 0);
-
-	irq_enable(NRFX_IRQ_NUMBER_GET(BOARD_APP_TWIM_INST));
-
-	// Initialize the TWIM instance
-	err = nrfx_twim_init(&i2c_inst, &twim_config, twim_handler, NULL);
-
-	if (err) {
-		return err;
-	}
-
-	LOG_INF("TWIM init was successful.");
-
-	// Enable the TWIM instance
-	nrfx_twim_enable(&i2c_inst);
-
-	LOG_INF("TWIM enabled.");
-
-	return 0;
-}
-
-// ============
 
 
-// ADC configuration function (SAADC: Successive Approximation ADC)
-uint32_t adc_init(void)
-{
-    uint32_t err;
-
-	// Configuring hardware interrupt for SAADC
-    IRQ_DIRECT_CONNECT(NRFX_IRQ_NUMBER_GET(NRF_SAADC), IRQ_PRIORITY, nrfx_saadc_irq_handler, 0);
-
-    // SAADC init with SAADC interrupt priority
-    err = nrfx_saadc_init(IRQ_PRIORITY);
-    if (err) {
-        return err;
-	}
-
-	// Channel parameter data structure
-	// Channel parameter macro for quick setup (pin, channel id)
-    nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN0, 0);
-	channel0.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
-	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 1);
-	channel1.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
-	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 2);
-	channel2.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
-
-	// Battery voltage measurement
-	nrfx_saadc_channel_t channel3 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN7, 3);
-	channel3.channel_config.gain = NRF_SAADC_GAIN1_3; // Gain 1/3 for battery voltage measurement (max 2,7V)
-
-    // Channel configs
-    err = nrfx_saadc_channel_config(&channel0);
-    if (err) {
-        return err;
-	}
-
-	err = nrfx_saadc_channel_config(&channel1);
-    if (err) {
-        return err;
-	}
-
-	err = nrfx_saadc_channel_config(&channel2);
-    if (err) {
-        return err;
-	}
-
-	err = nrfx_saadc_channel_config(&channel3);
-    if (err) {
-        return err;
-	}
-
-	// Bitmask for used channels (0, 1, 2, 3)
-	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2) | (1UL << 3);
-
-	// Activating simple mode in non-blocking manner (this requires the handler function)
-	// 12bit resolution, 16x oversampling
-	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_16X, data_update);
-    if (err) {
-        return err;
-    }
-
-	return 0;
-}
+/* ========= Timer Handlers ========= */
 
 // Sets up and triggers ADC sampling
 void sample_timer_handler(void *context)
@@ -802,14 +855,11 @@ void battery_timer_handler(void *context)
 
 }
 
-static void led_init(void)
+void battery_settle_timer_handler(void *context)
 {
-	nrf_gpio_cfg_output(USER_LED);
-}
+	ARG_UNUSED(context);
 
-void status_led_on(void)
-{
-	nrf_gpio_pin_write(USER_LED, BOARD_LED_ACTIVE_STATE);
+	battery_measurement_active = 1;
 }
 
 void status_led_off(void *context)
@@ -819,17 +869,27 @@ void status_led_off(void *context)
 	nrf_gpio_pin_write(USER_LED, !BOARD_LED_ACTIVE_STATE);
 }
 
-void battery_settle_timer_handler(void *context)
-{
-	ARG_UNUSED(context);
 
-	battery_measurement_active = 1;
+
+/* ======= User functions ======= */
+
+
+void status_led_on(void)
+{
+	nrf_gpio_pin_write(USER_LED, BOARD_LED_ACTIVE_STATE);
 }
+
+
+
+/* ========= Main Function ========= */
 
 int main(void)
 {
 	int err;
 	uint32_t nrf_err;
+
+
+	/* === Initializations === */
 
 	led_init();
 	status_led_on();
@@ -1014,7 +1074,9 @@ int main(void)
 	// Initialize battery measurement with normally on state
 	battery_meas_init();
 
-	// Main cycle (mostly sleep state, wakes up only for events)
+
+	/* === Main cycle (mostly sleep state, wakes up only for events) === */
+
 	while (true) {
 		while (LOG_PROCESS()) {
 		}
