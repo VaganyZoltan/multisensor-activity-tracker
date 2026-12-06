@@ -237,7 +237,7 @@ static uint8_t packet_counter = 0; // Packet counter for the bulk data structure
 static nrf_saadc_value_t adc_buffer[SAMPLES_IN_BUFFER];
 
 // Battery measurement enabling flag
-static volatile bool battery_measurement_active = true;
+static volatile bool battery_measurement_active = 0;
 
 // Timer instances: ADC sampling and enabling battery measurement
 static struct bm_timer sample_timer;
@@ -272,11 +272,18 @@ void rf_init(void)
 
 // Initialize battery measurement enabling pin
 // Default init value: measurement enabled (for instant battery feedback after boot)
-void battery_meas_init(void)
+int battery_meas_init(void)
 {
+	int err;
 	nrf_gpio_cfg_output(VBAT_EN);
 
 	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
+
+	// Start a single-shot timer to allow the battery measurement to settle before reading
+	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
+    if (err) {
+        LOG_ERR("Timer start failed: %d", err);
+    }
 }
 
 
@@ -487,10 +494,14 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 		// Subtract measured value from the maximum 12 bit value available (4095) to get the correct pressure value
 		//correction for DC offset in the ADC, as the sensor outputs a voltage that is not 4095 when no pressure is applied
 
+		int16_t ses_val1 = ((3755 - p_data[0]) < 0) ? 0 : 3755 - p_data[0];
+		int16_t ses_val2 = ((3755 - p_data[1]) < 0) ? 0 : 3755 - p_data[1];
+		int16_t ses_val3 = ((3755 - p_data[2]) < 0) ? 0 : 3755 - p_data[2];
+
 		new_values_bulk.side = SIDE;
-		new_values_bulk.data[in_packet_counter].sens_val[0] = 4092 - (uint16_t)p_data[0];
-		new_values_bulk.data[in_packet_counter].sens_val[1] = 4092 - (uint16_t)p_data[1];
-		new_values_bulk.data[in_packet_counter].sens_val[2] = 4092 - (uint16_t)p_data[2];
+		new_values_bulk.data[in_packet_counter].sens_val[0] = (uint16_t)ses_val1;
+		new_values_bulk.data[in_packet_counter].sens_val[1] = (uint16_t)ses_val2;
+		new_values_bulk.data[in_packet_counter].sens_val[2] = (uint16_t)ses_val3;
 
 
 		// Read the accelerometer data from the sensor
@@ -499,19 +510,49 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 
 		// Calculates and pushes the battery percentage to BAS if measurement is active
 		if (battery_measurement_active) {
-			uint32_t batt_level = 0;
+			uint32_t battery_level = 0;
 
-			uint16_t batt_voltage = (uint16_t)p_data[3] << 1; // Battery voltage: measured value x2
+			// Calculate the battery voltage from the ADC reading
+			uint32_t measured_voltage = ((uint32_t)p_data[3] * 5400) >> 12; // Battery voltage: measured value x2
 
-            if (batt_voltage >= 3000) {
-                batt_level = 100;
-            } else if (batt_voltage <= 2200) {
-                batt_level = 0;
-            } else {
-                batt_level = (uint32_t)(((batt_voltage - 2200) * 100) / (3000 - 2200));
-            }
+			LOG_INF("Measured raw data: %d, Measured voltage: %d mV", p_data[3], measured_voltage);
 
-			err = ble_bas_battery_level_update(&ble_bas, conn_handle, batt_level);
+			// Find the closest battery level based on the measured voltage
+			typedef struct {
+				uint16_t battery_voltage;
+				uint16_t battery_percentage;
+			} battery_level_t;
+
+			const battery_level_t battery_levels[] = {
+				{ 4200, 100 },
+				{ 4150, 95 },
+				{ 4100, 90 },
+				{ 4050, 85 },
+				{ 4000, 80 },
+				{ 3950, 75 },
+				{ 3900, 70 },
+				{ 3850, 60 },
+				{ 3800, 50 },
+				{ 3750, 40 },
+				{ 3700, 30 },
+				{ 3650, 20 },
+				{ 3500, 10 },
+				{ 3400, 5 }
+			};
+
+			for (int i = 0; i < sizeof(battery_levels); i++) {
+				if (measured_voltage >= battery_levels[i].battery_voltage) {
+					battery_level = battery_levels[i].battery_percentage;
+					break;
+				}
+				else if (measured_voltage < battery_levels[sizeof(battery_levels) - 1].battery_voltage) {
+					battery_level = 0; // If voltage is below the lowest threshold, set battery level to 0%
+				}
+			}
+
+			LOG_INF("Battery voltage: %d mV, Battery level: %d%%", measured_voltage, battery_level);
+
+			err = ble_bas_battery_level_update(&ble_bas, conn_handle, battery_level);
 			if (err) {
 			// Ignore if not in a connection or notifications disabled in CCCD
 				if (err != NRF_ERROR_NOT_FOUND && err != NRF_ERROR_INVALID_STATE) {
@@ -521,7 +562,7 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 
 			// Disable battery measurement
 			nrf_gpio_pin_write(VBAT_EN, BAT_READ_DIS);
-			battery_measurement_active = false;
+			battery_measurement_active = 0;
 		}
     }
 }
@@ -685,11 +726,15 @@ uint32_t adc_init(void)
 	// Channel parameter data structure
 	// Channel parameter macro for quick setup (pin, channel id)
     nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN0, 0);
+	channel0.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
 	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 1);
+	channel1.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
 	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 2);
+	channel2.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
 
 	// Battery voltage measurement
 	nrfx_saadc_channel_t channel3 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN7, 3);
+	channel3.channel_config.gain = NRF_SAADC_GAIN1_3; // Gain 1/3 for battery voltage measurement (max 2,7V)
 
     // Channel configs
     err = nrfx_saadc_channel_config(&channel0);
@@ -752,8 +797,9 @@ void battery_timer_handler(void *context)
 	ARG_UNUSED(context);
 	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
 
+
 	// Start a single-shot timer to allow the battery measurement to settle before reading
-	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(1), NULL);
+	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
     }
@@ -781,7 +827,7 @@ void battery_settle_timer_handler(void *context)
 {
 	ARG_UNUSED(context);
 
-	battery_measurement_active = true;
+	battery_measurement_active = 1;
 }
 
 int main(void)
@@ -843,8 +889,6 @@ int main(void)
 
 	// ============
 
-	// Initialize battery measurement with normally on state
-	battery_meas_init();
 
 	// BLE advertisement config
 	struct ble_adv_config ble_adv_cfg = {
@@ -970,6 +1014,9 @@ int main(void)
         LOG_ERR("Timer start failed: %d", err);
         return err;
     }
+
+	// Initialize battery measurement with normally on state
+	battery_meas_init();
 
 	// Main cycle (mostly sleep state, wakes up only for events)
 	while (true) {
