@@ -5,8 +5,6 @@
  * (1 byte: ID of the shoe, 2 bytes / analog channel data)
  */
 
-#include <zephyr/devicetree.h>
-#include <ble.h>
 
 #include <ble_gap.h>
 #include <ble_gatts.h>
@@ -39,10 +37,8 @@
 #include <board-config.h>
 
 
-#define APP_RAM_START DT_REG_ADDR(DT_CHOSEN(zephyr_sram))
-
 // Shoe side ID (L or R)
-#define SIDE 'R'
+#define SIDE 'L'
 
 // The new client software will only need 3 pressure values
 // +1 channel for battery measurement
@@ -882,19 +878,6 @@ int main(void)
 	}
 
 	LOG_INF("SoftDevice enabled");
-
-
-
-	// ble_cfg_t ble_cfg = {0};
-	// ble_cfg.conn_cfg.conn_cfg_tag = CONFIG_NRF_SDH_BLE_CONN_TAG;
-	// ble_cfg.conn_cfg.params.gatts_conn_cfg.hvn_tx_queue_size = 16;
-
-	// nrf_err = sd_ble_cfg_set(BLE_CONN_CFG_GATTS, &ble_cfg, APP_RAM_START);
-	// if (nrf_err) {
-    // 	LOG_ERR("HVN queue config failed: %#x", nrf_err);
-	// }
-
-
 
 	// Enabling bluetooth
 	err = nrf_sdh_ble_enable(CONFIG_NRF_SDH_BLE_CONN_TAG);
