@@ -22,14 +22,14 @@ extern "C" {
 
 #define GPIO_ACTIVE_HIGH 1
 #define GPIO_ACTIVE_LOW  0
-#define RF_ENABLE        0
-#define RF_DISABLE       1
+#define RF_ENABLE        1
+#define RF_DISABLE       0
 #define RF_INT           0
 #define RF_EXT           1
 #define BAT_READ_EN      1
 #define BAT_READ_DIS     0
 
-/* Gomb és LED */
+/* Button and LED pin definitions */
 #ifndef USER_BUTTON
 #define USER_BUTTON NRF_PIN_PORT_TO_PIN_NUMBER(0, 0)
 #endif
@@ -40,7 +40,7 @@ extern "C" {
 #define BOARD_LED_ACTIVE_STATE GPIO_ACTIVE_LOW
 #endif
 
-/* Tüskesor: SPI */
+/* Pin definitions for the SPI interface */
 #ifndef SPI_MOSI
 #define SPI_MOSI NRF_PIN_PORT_TO_PIN_NUMBER(2, 2)
 #endif
@@ -51,7 +51,7 @@ extern "C" {
 #define SPI_CLK NRF_PIN_PORT_TO_PIN_NUMBER(1, 2)
 #endif
 
-/* Tüskesor: UART */
+/* Pin definitions for the UART interface */
 #ifndef UART_RX
 #define UART_RX NRF_PIN_PORT_TO_PIN_NUMBER(7, 2)
 #endif
@@ -59,7 +59,7 @@ extern "C" {
 #define UART_TX NRF_PIN_PORT_TO_PIN_NUMBER(8, 2)
 #endif
 
-/* RF kapcsoló */
+/* RF enable and select pins */
 #ifndef RF_EN
 #define RF_EN NRF_PIN_PORT_TO_PIN_NUMBER(3, 2)
 #endif
@@ -67,7 +67,7 @@ extern "C" {
 #define RF_SEL NRF_PIN_PORT_TO_PIN_NUMBER(5, 2)
 #endif
 
-/* I2C (Külső tüskesor) */
+/* I2C pin definitions */
 #ifndef I2C_SDA
 #define I2C_SDA NRF_PIN_PORT_TO_PIN_NUMBER(10, 1)
 #endif
@@ -75,12 +75,12 @@ extern "C" {
 #define I2C_SCL NRF_PIN_PORT_TO_PIN_NUMBER(11, 1)
 #endif
 
-/* I2C példány konfiguráció - UART által nem használt domén*/
+/* I2C instance for the application */
 #ifndef BOARD_APP_TWIM_INST
 #define BOARD_APP_TWIM_INST NRF_TWIM22
 #endif
 
-/* I2C1 (Belső IMU felé) */
+/* I2C1 pin definitions (for the integrated IMU, not used) */
 #ifndef I2C1_SDA
 #define I2C1_SDA NRF_PIN_PORT_TO_PIN_NUMBER(4, 0)
 #endif
@@ -88,7 +88,7 @@ extern "C" {
 #define I2C1_SCL NRF_PIN_PORT_TO_PIN_NUMBER(3, 0)
 #endif
 
-/* Akkumulátor feszültségmérés */
+/* Battery voltage measurement pin definitions */
 #ifndef AIN7_VBAT
 #define AIN7_VBAT NRF_PIN_PORT_TO_PIN_NUMBER(14, 1)
 #endif
@@ -96,7 +96,7 @@ extern "C" {
 #define VBAT_EN NRF_PIN_PORT_TO_PIN_NUMBER(15, 1) 
 #endif
 
-/* Analóg bemenetek */
+/* Analog input pin definitions */
 #ifndef AIN0
 #define AIN0 NRF_PIN_PORT_TO_PIN_NUMBER(4, 1)
 #endif
@@ -110,7 +110,7 @@ extern "C" {
 #define AIN3 NRF_PIN_PORT_TO_PIN_NUMBER(7, 1)
 #endif
 
-/* További digitális kivezetések */
+/* Digital GPIO pin definitions */
 #ifndef D13
 #define D13 NRF_PIN_PORT_TO_PIN_NUMBER(10, 2)
 #endif
@@ -121,7 +121,7 @@ extern "C" {
 #define D15 NRF_PIN_PORT_TO_PIN_NUMBER(6, 2)
 #endif
 
-/* NFC kivezetések */
+/* NFC pin definitions */
 #ifndef NFC1
 #define NFC1 NRF_PIN_PORT_TO_PIN_NUMBER(2, 1)
 #endif
@@ -129,12 +129,12 @@ extern "C" {
 #define NFC2 NRF_PIN_PORT_TO_PIN_NUMBER(3, 1)
 #endif
 
-/* UART Logger konfiguráció */
+/* UART Logger configuration */
 #ifndef BOARD_CONSOLE_UARTE_INST
 #define BOARD_CONSOLE_UARTE_INST NRF_UARTE20
 #endif
 
-/* Konzol UART vonalak */
+/* Console UART configuration */
 #ifndef BOARD_CONSOLE_UARTE_PIN_TX
 #define BOARD_CONSOLE_UARTE_PIN_TX NRF_PIN_PORT_TO_PIN_NUMBER(9, 1)
 #endif
@@ -148,7 +148,7 @@ extern "C" {
 #define BOARD_CONSOLE_UARTE_PIN_RTS NRF_UARTE_PSEL_DISCONNECTED
 #endif
 
-/* Application UART konfiguráció */
+/* Application UART configuration */
 #ifndef BOARD_APP_UARTE_INST
 #define BOARD_APP_UARTE_INST NRF_UARTE30
 #endif
@@ -165,7 +165,7 @@ extern "C" {
 #define BOARD_APP_UARTE_PIN_RTS NRF_UARTE_PSEL_DISCONNECTED
 #endif
 
-/* Application LPUART konfiguráció */
+/* Application LPUART configuration */
 #ifndef BOARD_APP_LPUARTE_INST
 #define BOARD_APP_LPUARTE_INST NRF_UARTE21
 #endif
