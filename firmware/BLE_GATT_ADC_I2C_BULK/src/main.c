@@ -1,6 +1,7 @@
 /*
- * Firmaware for the multisensor sports tracking shoe project.
+ * Firmware for the multisensor sports tracking shoe project.
  * Reads data from 3 pressure sensors and a 3-axis accelerometer, and sends it via BLE GATT notifications.
+ * Event structure: timer interrupt triggers ADC sampling, ADC interrupt triggers I2C read, I2C interrupt triggers BLE notification.
  * Written by: Zoltán Vágány
  * Copyright of example code snippets: (c) 2024 Nordic Semiconductor ASA
 */
@@ -54,7 +55,8 @@
 #define SAMPLES_IN_BUFFER CHANNELS
 
 // "ADC finished reading" and I2C interrupt priority
-// BLE soft device related calls must be higher priority (4 is the BLE GATT update and notif functions)
+// BLE soft device related calls must be higher priority (lesser number, higher priority)
+// Priority 4 is the BLE GATT update and notif functions
 #define IRQ_PRIORITY 5
 
 // Define maximum battery percentage for BAS config
@@ -73,9 +75,9 @@
 #define WHO_AM_I_VAL 0x47
 
 // CTRL4 register address
-#define CTRL4_ADR 0x13 // CTRL5 is at the text adress 0x14, so we will use auto increment to read it
+#define CTRL4_ADR 0x13 // CTRL5 is at the next address 0x14, so we will use auto increment to read it
 
-// CTRl4 and CTRL5 configuration values
+// CTRL4 and CTRL5 configuration values
 #define CTRL4_CFG 0x20 // BDU
 #define CTRL5_CFG 0x97 // ODR = 200 Hz, BW = ODR/4, Sensitivity = +-16g
 
@@ -100,7 +102,7 @@ static volatile bool battery_measurement_active = 0;
 
 /* ======= Timer instances ======= */
 
-// ADC samoplling trigger timer
+// ADC sampling trigger timer
 static struct bm_timer sample_timer;
 
 // Battery measurement enabling and settling timer for the battery voltage measurement
@@ -114,7 +116,11 @@ static struct bm_timer led_timer;
 
 /* ======= I2C and LIS2DUXS12 configuration ======= */
 
+// I2C event handler function prototype
+void twim_handler(nrfx_twim_event_t const *p_event, void *p_context);
+
 // Data ready flag
+// Set by twim_handler when any I2C transfer completes
 static volatile bool dready = 0;
 
 // Data buffer for I2C read
@@ -128,7 +134,7 @@ static uint8_t data_reg_address = DATA_ADR;
 // Bulk write to CTRL4 and CTRL5 registers with auto increment
 static uint8_t ctrl_reg_set [] = {CTRL4_ADR, CTRL4_CFG, CTRL5_CFG}; 
 
-// Transfer parameters for I2C to wake up the sensor and check the configuration
+// Transfer parameters for I2C to wake up the sensor by reading WHO_AM_I
 static nrfx_twim_xfer_desc_t i2c_wake_desc = {
 	.type = NRFX_TWIM_XFER_TXRX,
 	.address = LIS_ADR,
@@ -161,7 +167,7 @@ static nrfx_twim_xfer_desc_t i2c_data_desc = {
 // TWIM instance
 static nrfx_twim_t i2c_inst = NRFX_TWIM_INSTANCE(BOARD_APP_TWIM_INST);
 
-// TWIM interrupt handler declaration
+// TWIM interrupt handler definition
 ISR_DIRECT_DECLARE(twim_direct_isr)
 {
 	nrfx_twim_irq_handler(&i2c_inst);
@@ -226,7 +232,7 @@ int lisdux_wake(void)
 		return err;
 	}
 
-	// Wait before the next check (max 1 ms)
+	// Wait 1 ms before the next check
 	k_busy_wait(1 * USEC_PER_MSEC);
 
 	int timeout_ms = 1000; // 1 second timeout
@@ -292,8 +298,8 @@ int lisdux_config(void)
 
 /* ======= Data structures and variables ======= */
 
-// Packet counter for counting rows in the bulk data structure
-static uint8_t in_packet_counter = 0;
+// Counter for the rows in the bulk data structure
+static uint8_t row_counter = 0;
 
 // Packet counter for each bulk data structure sent via BLE notifications
 static uint8_t packet_counter = 0;
@@ -301,17 +307,17 @@ static uint8_t packet_counter = 0;
 // Buffer for the ADC channels
 static nrf_saadc_value_t adc_buffer[SAMPLES_IN_BUFFER];
 
-// One row the bulk data structure definition for 3 pressure sensors and 3 accelerometer values
+// One row of the bulk data structure definition for 3 pressure sensors and 3 accelerometer values
 typedef struct send_data {
 	uint16_t sens_val[3]; // Sensor values
 	int16_t accel_values[3]; // Accelerometer values
 } send_data;
 
-//Bulk data structure definition for 10 rows of sensor and accelerometer values
+// Bulk data structure definition for 10 rows of sensor and accelerometer values
 typedef struct send_data_bulk {
 	char side; // Shoe ID (L or R).
 	uint8_t packet_num; // Packet number (0-255)
-	send_data data[10]; // 10 packets of sensor and accelerometer values
+	send_data data[10]; // 10 rows of sensor and accelerometer values
 } send_data_bulk;
 
 // Variable to hold the new values to be sent via BLE notifications
@@ -385,13 +391,13 @@ const ble_gatts_attr_md_t char_atr = {
 static ble_gatts_attr_t sens_data = {
 	.p_uuid = &sens_uuid,
 	.p_attr_md = &char_atr,
-	.init_len = sizeof(sens_init_bulk), // 14 byte data length
+	.init_len = sizeof(sens_init_bulk), // 122 byte data length, needs DLE and MTU configuration
 	.max_len = sizeof(sens_init_bulk),
 	.p_value = (uint8_t*) &sens_init_bulk, // init user data
 };
 
 // Sensor data characteristic descriptor value
-const uint8_t sens_char_name[] = "Sensor Status";
+const uint8_t sens_char_name[] = "Sensor Data";
 
 // CCCD attributes (for notifications), should be writeable (client subscribing for notification)
 const ble_gatts_attr_md_t cccd_atr = {
@@ -520,6 +526,220 @@ static void ble_bas_evt_handler(struct ble_bas *bas, const struct ble_bas_evt *e
 
 
 
+/* ========= Data Update and BLE sending functions ========= */
+
+// Callback function for ADC data ready event, triggered by the ADC interrupt
+// Update pressure sensor data and battery level
+// Trigger I2C read for accelerometer data, and send battery status via BLE notifications if connected
+void data_update(nrfx_saadc_evt_t const *p_event)
+{
+	// If data is ready from ADC
+    if (p_event->type == NRFX_SAADC_EVT_DONE) {
+		int err;
+
+		// Read buffer
+        nrf_saadc_value_t *p_data = p_event->data.done.p_buffer;
+            
+		// Subtract measured value from the maximum value available for the pressure sensors (0-3755) to get the actual sensor value
+		// The pressure sensors are connected in a way that the higher the pressure, the lower the voltage, so we need to invert the value
+		// Because of the ADC gain, the voltage range is 0-3.6V, but the maximum sensor output is 3.3V, so the maximum ADC value is 3755 (3.3V * 4096 / 3.6V)
+		
+		// If the measured value is greater than 3755, set the sensor value to 0 to avoid negative values
+		int16_t ses_val1 = ((3755 - p_data[0]) < 0) ? 0 : 3755 - p_data[0]; 
+		int16_t ses_val2 = ((3755 - p_data[1]) < 0) ? 0 : 3755 - p_data[1];
+		int16_t ses_val3 = ((3755 - p_data[2]) < 0) ? 0 : 3755 - p_data[2];
+
+		// Store the sensor values and shoe side ID in the bulk data structure
+		new_values_bulk.side = SIDE;
+		new_values_bulk.data[row_counter].sens_val[0] = (uint16_t)ses_val1;
+		new_values_bulk.data[row_counter].sens_val[1] = (uint16_t)ses_val2;
+		new_values_bulk.data[row_counter].sens_val[2] = (uint16_t)ses_val3;
+
+		// Start reading the accelerometer data from the sensor
+		err = nrfx_twim_xfer(&i2c_inst, &i2c_data_desc, 0);
+		if (err) {
+			LOG_ERR("Failed to start I2C transfer: %d", err);
+		}
+
+		// Calculates and pushes the battery percentage to BAS if measurement is active
+		if (battery_measurement_active) {
+			uint32_t battery_level = 0;
+
+			// Calculate the battery voltage from the ADC reading
+			// The battery voltage is measured with a voltage divider, so the actual battery voltage is twice the measured voltage
+			// The measured voltage is calculated as: (ADC value / 4096) * 2700mV * 2
+			// 2700 * 2 = 5400, and we can use a bit shift to divide by 4096 (2^12) to get the battery voltage in mV
+
+			uint32_t measured_voltage = ((uint32_t)p_data[3] * 5400) >> 12;
+
+			// Battery level lookup table for voltage to percentage conversion
+			typedef struct {
+				uint16_t battery_voltage;
+				uint16_t battery_percentage;
+			} battery_level_t;
+
+			// 14 voltage levels with corresponding battery percentages
+			const battery_level_t battery_levels[] = {
+				{ 4200, 100 },
+				{ 4150, 95 },
+				{ 4100, 90 },
+				{ 4050, 85 },
+				{ 4000, 80 },
+				{ 3950, 75 },
+				{ 3900, 70 },
+				{ 3850, 60 },
+				{ 3800, 50 },
+				{ 3750, 40 },
+				{ 3700, 30 },
+				{ 3650, 20 },
+				{ 3500, 10 },
+				{ 3400, 5 }
+			};
+
+			// Find the first threshold reached (table is sorted descending)
+			for (int i = 0; i < 14; i++) {
+				if (measured_voltage >= battery_levels[i].battery_voltage) {
+					battery_level = battery_levels[i].battery_percentage;
+					break;
+				}
+			}
+
+			// If the measured voltage is below the lowest threshold, set battery level to 0%
+			if (measured_voltage < battery_levels[13].battery_voltage) {
+				battery_level = 0;
+			}
+
+			err = ble_bas_battery_level_update(&ble_bas, conn_handle, battery_level);
+			if (err) {
+			// Ignore if not in a connection or notifications disabled in CCCD
+				if (err != NRF_ERROR_NOT_FOUND && err != NRF_ERROR_INVALID_STATE) {
+					LOG_ERR("Failed to update battery level, nrf_error %#x", err);
+				}
+			}
+
+			// Disable battery measurement
+			nrf_gpio_pin_write(VBAT_EN, BAT_READ_DIS);
+			battery_measurement_active = 0;
+		}
+    }
+}
+
+// Function to send the data via BLE notifications after the I2C transfer is done and the accelerometer data is ready
+void data_send(void)
+{
+	int err;
+
+	// Convert the raw data to signed 16-bit integers
+	int16_t acc_data_x = (int16_t)((i2c_acc_data_buffer[1] << 8) | (i2c_acc_data_buffer[0]));
+	int16_t acc_data_y = (int16_t)((i2c_acc_data_buffer[3] << 8) | (i2c_acc_data_buffer[2]));
+	int16_t acc_data_z = (int16_t)((i2c_acc_data_buffer[5] << 8) | (i2c_acc_data_buffer[4]));
+
+	// Store the accelerometer values in the bulk data structure
+	new_values_bulk.data[row_counter].accel_values[0] = acc_data_x;
+	new_values_bulk.data[row_counter].accel_values[1] = acc_data_y;
+	new_values_bulk.data[row_counter].accel_values[2] = acc_data_z;
+
+	// Increment the row counter for the bulk data structure
+	row_counter++;
+
+	// If 10 rows of data are collected, send the bulk data structure via BLE notifications
+	if (row_counter >= 10) {
+
+		// Reset the row counter for the next bulk data structure
+		row_counter = 0;
+
+		// Write the packet number to the bulk data structure
+		new_values_bulk.packet_num = packet_counter;
+
+		// Increment the packet counter for the sent bulk data structure
+		packet_counter++;
+
+		// BLE GATT data structure encapsulating the new measurement values
+		ble_gatts_value_t new_data = {
+			.len     = sizeof(new_values_bulk),
+			.offset  = 0,
+			.p_value = (uint8_t*) &new_values_bulk,
+		};
+
+		// Send data structure to GATT server for read operations
+		err = sd_ble_gatts_value_set(BLE_CONN_HANDLE_INVALID, sens_handle.value_handle, &new_data);
+		if (err) {
+			LOG_ERR("GATT value set error: %#x", err);
+		}
+
+		// If connection is valid, prepare data for notification
+		if (conn_handle != BLE_CONN_HANDLE_INVALID) {
+
+			uint8_t cccd[2] = {0};
+			ble_gatts_value_t val = {
+				.len     = sizeof(cccd),
+				.offset  = 0,
+				.p_value = cccd,
+			};
+
+			// Get the CCCD value
+			err = sd_ble_gatts_value_get(conn_handle, sens_handle.cccd_handle, &val);
+			if (err) {
+				LOG_ERR("Checking CCCD for notifications error: %#x", err);
+			}
+
+			// Check if notifications are enabled in the CCCD
+			bool notif_enabled = (err == NRF_SUCCESS) && (cccd[0] & BLE_GATT_HVX_NOTIFICATION);
+
+			// Only send notification if notifications are enabled
+			if (notif_enabled) {
+				uint16_t notif_len = sizeof(new_values_bulk);
+
+				// Notification data structure with the new measurement values
+				ble_gatts_hvx_params_t new_notif = {
+					.handle = sens_handle.value_handle,
+					.type   = BLE_GATT_HVX_NOTIFICATION,
+					.offset = 0,
+					.p_len  = &notif_len,
+					.p_data = (uint8_t*) &new_values_bulk,
+				};
+
+				// Send notification
+				err = sd_ble_gatts_hvx(conn_handle, &new_notif);
+				if (err) {
+					LOG_ERR("GATT notification error: %#x", err);
+				}
+			}
+		}
+	}
+}
+
+
+
+/* ========= I2C Handler ========= */
+
+// Handles all I2C events
+void twim_handler (nrfx_twim_event_t const *p_event, void *p_context)
+{
+	switch (p_event->type) {
+	case NRFX_TWIM_EVT_DONE:
+		dready = 1;
+		data_send(); // Send the data after the I2C transfer is done
+		break;
+	case NRFX_TWIM_EVT_ADDRESS_NACK:
+		LOG_ERR("I2C transfer failed: NACK received after sending the address.");
+		break;
+	case NRFX_TWIM_EVT_DATA_NACK:
+		LOG_ERR("I2C transfer failed: NACK received after sending a data byte.");
+		break;
+	case NRFX_TWIM_EVT_OVERRUN:
+		LOG_ERR("I2C transfer failed: The unread data is replaced by new data.");
+		break;
+	case NRFX_TWIM_EVT_BUS_ERROR:
+		LOG_ERR("I2C transfer failed: Bus error occurred.");
+		break;
+	default:
+		LOG_ERR("I2C transfer failed: Unknown error occurred.");
+	}
+}
+
+
+
 /* ========= ADC Configuration ========= */
 
 // ADC configuration function (SAADC: Successive Approximation ADC)
@@ -538,15 +758,15 @@ uint32_t adc_init(void)
 
 	// Pressure sensor channels configuration
     nrfx_saadc_channel_t channel0 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN0, 0); // Channel parameter macro for quick setup (pin, channel id)
-	channel0.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
+	channel0.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0.9V, Gain: 1/4, Max input voltage: 3.6V
 	nrfx_saadc_channel_t channel1 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN1, 1);
-	channel1.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
+	channel1.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0.9V, Gain: 1/4, Max input voltage: 3.6V
 	nrfx_saadc_channel_t channel2 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN2, 2);
-	channel2.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0,9V, Gain: 1/4, Max input voltage: 3,6V
+	channel2.channel_config.gain = NRF_SAADC_GAIN1_4; // Reference voltage: 0.9V, Gain: 1/4, Max input voltage: 3.6V
 
 	// Battery voltage measurement
 	nrfx_saadc_channel_t channel3 = NRFX_SAADC_DEFAULT_CHANNEL_SE(NRFX_ANALOG_EXTERNAL_AIN7, 3);
-	channel3.channel_config.gain = NRF_SAADC_GAIN1_3; // Reference voltage: 0,9V, Gain: 1/3, Max input voltage: 2,7V
+	channel3.channel_config.gain = NRF_SAADC_GAIN1_3; // Reference voltage: 0.9V, Gain: 1/3, Max input voltage: 2.7V
 
     // Channel configs
     err = nrfx_saadc_channel_config(&channel0);
@@ -617,212 +837,6 @@ int battery_meas_init(void)
 static void led_init(void)
 {
 	nrf_gpio_cfg_output(USER_LED);
-}
-
-
-
-/* ========= Data Update and BLE sending functions ========= */
-
-// Update pressure sensor data and battery level, trigger I2C read for accelerometer data, and send battery status via BLE notifications if connected
-void data_update(nrfx_saadc_evt_t const *p_event)
-{
-	// If data is ready from ADC
-    if (p_event->type == NRFX_SAADC_EVT_DONE) {
-		int err;
-
-		// Read buffer
-        nrf_saadc_value_t *p_data = p_event->data.done.p_buffer;
-            
-		// Subtract measured value from the maximum 12 bit value available for the pressure sensors (0-3755) to get the actual sensor value
-		// Because of the ADC gain, the voltage range is 0-3,6V, but the maximum sensor output is 3,3V, so the maximum ADC value is 3755 (3,3V * 4096 / 3,6V)
-		
-		// If the measured value is greater than 3755, set the sensor value to 0 to avoid negative values
-		int16_t ses_val1 = ((3755 - p_data[0]) < 0) ? 0 : 3755 - p_data[0]; 
-		int16_t ses_val2 = ((3755 - p_data[1]) < 0) ? 0 : 3755 - p_data[1];
-		int16_t ses_val3 = ((3755 - p_data[2]) < 0) ? 0 : 3755 - p_data[2];
-
-		// Store the sensor values and shoe side ID in the bulk data structure
-		new_values_bulk.side = SIDE;
-		new_values_bulk.data[in_packet_counter].sens_val[0] = (uint16_t)ses_val1;
-		new_values_bulk.data[in_packet_counter].sens_val[1] = (uint16_t)ses_val2;
-		new_values_bulk.data[in_packet_counter].sens_val[2] = (uint16_t)ses_val3;
-
-		// Start reading the accelerometer data from the sensor
-		err = nrfx_twim_xfer(&i2c_inst, &i2c_data_desc, 0);
-		if (err) {
-			LOG_ERR("Failed to start I2C transfer: %d", err);
-		}
-
-		// Calculates and pushes the battery percentage to BAS if measurement is active
-		if (battery_measurement_active) {
-			uint32_t battery_level = 0;
-
-			// Calculate the battery voltage from the ADC reading
-			// The battery voltage is measured with a voltage divider, so the actual battery voltage is twice the measured voltage
-			// The measured voltage is calculated as: (ADC value / 4096) * 2700mV * 2
-
-			uint32_t measured_voltage = ((uint32_t)p_data[3] * 5400) >> 12;
-
-			// Battery level lookup table for voltage to percentage conversion
-			typedef struct {
-				uint16_t battery_voltage;
-				uint16_t battery_percentage;
-			} battery_level_t;
-
-			const battery_level_t battery_levels[] = {
-				{ 4200, 100 },
-				{ 4150, 95 },
-				{ 4100, 90 },
-				{ 4050, 85 },
-				{ 4000, 80 },
-				{ 3950, 75 },
-				{ 3900, 70 },
-				{ 3850, 60 },
-				{ 3800, 50 },
-				{ 3750, 40 },
-				{ 3700, 30 },
-				{ 3650, 20 },
-				{ 3500, 10 },
-				{ 3400, 5 }
-			};
-
-			// Find the minimum battery level based on the measured voltage
-			for (int i = 0; i < sizeof(battery_levels); i++) {
-				if (measured_voltage >= battery_levels[i].battery_voltage) {
-					battery_level = battery_levels[i].battery_percentage;
-					break;
-				}
-			}
-
-			if (measured_voltage < battery_levels[sizeof(battery_levels) - 1].battery_voltage) {
-				battery_level = 0; // If voltage is below the lowest threshold, set battery level to 0%
-			}
-
-			err = ble_bas_battery_level_update(&ble_bas, conn_handle, battery_level);
-			if (err) {
-			// Ignore if not in a connection or notifications disabled in CCCD
-				if (err != NRF_ERROR_NOT_FOUND && err != NRF_ERROR_INVALID_STATE) {
-					LOG_ERR("Failed to update battery level, nrf_error %#x", err);
-				}
-			}
-
-			// Disable battery measurement
-			nrf_gpio_pin_write(VBAT_EN, BAT_READ_DIS);
-			battery_measurement_active = 0;
-		}
-    }
-}
-
-void data_send(void)
-{
-	int err;
-
-	// Convert the raw data to signed 16-bit integers
-	int16_t acc_data_x = (int16_t)((i2c_acc_data_buffer[1] << 8) | (i2c_acc_data_buffer[0]));
-	int16_t acc_data_y = (int16_t)((i2c_acc_data_buffer[3] << 8) | (i2c_acc_data_buffer[2]));
-	int16_t acc_data_z = (int16_t)((i2c_acc_data_buffer[5] << 8) | (i2c_acc_data_buffer[4]));
-
-	// Store the accelerometer values in the bulk data structure
-	new_values_bulk.data[in_packet_counter].accel_values[0] = acc_data_x;
-	new_values_bulk.data[in_packet_counter].accel_values[1] = acc_data_y;
-	new_values_bulk.data[in_packet_counter].accel_values[2] = acc_data_z;
-
-	// Increment the row counter for the bulk data structur
-	in_packet_counter++;
-
-	// If 10 rows of data are collected, send the bulk data structure via BLE notifications
-	if (in_packet_counter >= 10) {
-
-		// Reset the row counter for the next bulk data structure
-		in_packet_counter = 0;
-
-		// Write the packet number to the bulk data structure
-		new_values_bulk.packet_num = packet_counter;
-
-		// Increment the packet counter for the sent bulk data structure
-		packet_counter++;
-
-		// BLE GATT data structure encapsulating the new measurement values
-		ble_gatts_value_t new_data = {
-			.len     = sizeof(new_values_bulk),
-			.offset  = 0,
-			.p_value = (uint8_t*) &new_values_bulk,
-		};
-
-		// Send data structure to GATT server for read operations
-		err = sd_ble_gatts_value_set(BLE_CONN_HANDLE_INVALID, sens_handle.value_handle, &new_data);
-		if (err) {
-			LOG_ERR("GATT value set error: %#x", err);
-		}
-
-		// If connection is valid, prepare data for notification
-		if (conn_handle != BLE_CONN_HANDLE_INVALID) {
-
-			uint8_t cccd[2] = {0};
-			ble_gatts_value_t val = {
-				.len     = sizeof(cccd),
-				.offset  = 0,
-				.p_value = cccd,
-			};
-
-			// Get the CCCD value
-			err = sd_ble_gatts_value_get(conn_handle, sens_handle.cccd_handle, &val);
-			if (err) {
-				LOG_ERR("Checking CCCD for notifications error: %#x", err);
-			}
-
-			// Check if notifications are enabled in the CCCD
-			bool notif_enabled = (err == NRF_SUCCESS) && (cccd[0] & BLE_GATT_HVX_NOTIFICATION);
-
-			// Only send notification if notifications are enabled
-			if (notif_enabled) {
-				uint16_t notif_len = sizeof(new_values_bulk);
-
-				// Notification data structure with the new measurement values
-				ble_gatts_hvx_params_t new_notif = {
-					.handle = sens_handle.value_handle,
-					.type   = BLE_GATT_HVX_NOTIFICATION,
-					.offset = 0,
-					.p_len  = &notif_len,
-					.p_data = (uint8_t*) &new_values_bulk,
-				};
-
-				// Send notification
-				err = sd_ble_gatts_hvx(conn_handle, &new_notif);
-				if (err) {
-					LOG_ERR("GATT notification error: %#x", err);
-				}
-			}
-		}
-	}
-}
-
-
-
-/* ========= I2C Handler ========= */
-
-void twim_handler (nrfx_twim_event_t const *p_event, void *p_context)
-{
-	switch (p_event->type) {
-	case NRFX_TWIM_EVT_DONE:
-		dready = 1;
-		data_send(); // Send the data after the I2C transfer is done
-		break;
-	case NRFX_TWIM_EVT_ADDRESS_NACK:
-		LOG_ERR("I2C transfer failed: NACK received after sending the address.");
-		break;
-	case NRFX_TWIM_EVT_DATA_NACK:
-		LOG_ERR("I2C transfer failed: NACK received after sending a data byte.");
-		break;
-	case NRFX_TWIM_EVT_OVERRUN:
-		LOG_ERR("I2C transfer failed: The unread data is replaced by new data.");
-		break;
-	case NRFX_TWIM_EVT_BUS_ERROR:
-		LOG_ERR("I2C transfer failed: Bus error occurred.");
-		break;
-	default:
-		LOG_ERR("I2C transfer failed: Unknown error occurred.");
-	}
 }
 
 
@@ -1066,6 +1080,7 @@ int main(void)
 	/* == Start timers == */
 
 	// Fast timer for ADC measurement triggering
+	// 10 ms = 100 Hz sampling rate
     err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
@@ -1073,12 +1088,14 @@ int main(void)
     }
 
 	// Slow timer for enabling battery measurement
+	// 60 second measurement interval
 	err = bm_timer_start(&battery_timer, BM_TIMER_MS_TO_TICKS(60000), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
         return err;
     }
 
+	// Timer for turning off the status LED after 5 seconds
 	err = bm_timer_start(&led_timer, BM_TIMER_MS_TO_TICKS(5000), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
