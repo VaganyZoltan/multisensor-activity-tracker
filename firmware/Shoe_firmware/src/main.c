@@ -48,7 +48,7 @@
 /* ======= Defines ======= */
 
 // Shoe side ID (L or R)
-#define SIDE 'L'
+#define SIDE 'R'
 
 // 3 pressure sensors and a battery voltage measurement, so 4 channels in total
 #define CHANNELS 4
