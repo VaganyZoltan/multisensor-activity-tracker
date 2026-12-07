@@ -89,9 +89,6 @@
 // Configure logging
 LOG_MODULE_REGISTER(app, CONFIG_APP_BLE_LBS_LOG_LEVEL); 
 
-// Counter for dropped packets, if the BLE connection is not ready to send data
-static uint32_t drop_pack = 0; 
-
 
 
 /*======= Flags ======= */
@@ -190,7 +187,6 @@ int twim_start(void)
 
 	// Initialize the TWIM instance
 	err = nrfx_twim_init(&i2c_inst, &twim_config, twim_handler, NULL);
-
 	if (err) {
 		return err;
 	}
@@ -215,7 +211,6 @@ int lisdux_wake(void)
 
 	// To wake up the sensor
 	err = nrfx_twim_xfer(&i2c_inst, &i2c_wake_desc, 0);
-
 	if (err) {
 		LOG_ERR("Failed to reach the sensor: %d", err);
 		return err;
@@ -226,7 +221,6 @@ int lisdux_wake(void)
 
 	// Check if the sensor is awake and responding
 	err = nrfx_twim_xfer(&i2c_inst, &i2c_wake_desc, 0);
-
 	if (err) {
 		LOG_ERR("Failed to reach the sensor: %d", err);
 		return err;
@@ -240,7 +234,6 @@ int lisdux_wake(void)
 	// If the sensor is not responding, keep trying until it does
 	while (!dready) {
 		err = nrfx_twim_xfer(&i2c_inst, &i2c_wake_desc, 0);
-
 		if (err) {
 			LOG_ERR("Failed to reach the sensor: %d", err);
 			return err;
@@ -250,6 +243,7 @@ int lisdux_wake(void)
 		if (timeout_ms == 0) {
 			return -2; // Timeout
 		}
+
 		// Repeat the check every 1 ms until the sensor responds or timeout occurs
 		k_busy_wait(1 * USEC_PER_MSEC);
 		timeout_ms -= 1;
@@ -273,7 +267,6 @@ int lisdux_config(void)
 
 	// Configure the sensor with the predefined CTRL4 and CTRL5 values
 	err = nrfx_twim_xfer(&i2c_inst, &i2c_config_desc, 0);
-
 	if (err) {
 		return err;
 	}
@@ -282,10 +275,12 @@ int lisdux_config(void)
 
 	// Wait for the configuration to complete
 	while (!dready) {
+		
 		// Timeout mechanism to avoid infinite loop (max 1 second)
 		if (timeout_ms == 0) {
 			return -2; // Timeout
 		}
+
 		k_busy_wait(1 * USEC_PER_MSEC);
 		timeout_ms -= 1;
 	}
@@ -321,7 +316,6 @@ typedef struct send_data_bulk {
 
 // Variable to hold the new values to be sent via BLE notifications
 static send_data_bulk new_values_bulk;
-
 
 
 
@@ -457,7 +451,6 @@ static void on_ble_evt(const ble_evt_t *evt, void *ctx)
 		if (nrf_err) {
 			LOG_ERR("Failed to set system attributes, nrf_error %#x", nrf_err);
 		}
-		drop_pack = 0; // Reset dropped packet counter on new connection
 		break;
 
 	case BLE_GAP_EVT_DISCONNECTED:
@@ -614,7 +607,10 @@ int battery_meas_init(void)
 	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
     if (err) {
         LOG_ERR("Timer start failed: %d", err);
+		return err;
     }
+
+	return 0;
 }
 
 // Initialize the status LED pin
@@ -627,41 +623,47 @@ static void led_init(void)
 
 /* ========= Data Update and BLE sending functions ========= */
 
-// Update BLE data
+// Update pressure sensor data and battery level, trigger I2C read for accelerometer data, and send battery status via BLE notifications if connected
 void data_update(nrfx_saadc_evt_t const *p_event)
 {
 	// If data is ready from ADC
     if (p_event->type == NRFX_SAADC_EVT_DONE) {
-		uint32_t err;
+		int err;
 
 		// Read buffer
         nrf_saadc_value_t *p_data = p_event->data.done.p_buffer;
             
-		// Subtract measured value from the maximum 12 bit value available (4095) to get the correct pressure value
-		//correction for DC offset in the ADC, as the sensor outputs a voltage that is not 4095 when no pressure is applied
-
-		int16_t ses_val1 = ((3755 - p_data[0]) < 0) ? 0 : 3755 - p_data[0];
+		// Subtract measured value from the maximum 12 bit value available for the pressure sensors (0-3755) to get the actual sensor value
+		// Because of the ADC gain, the voltage range is 0-3,6V, but the maximum sensor output is 3,3V, so the maximum ADC value is 3755 (3,3V * 4096 / 3,6V)
+		
+		// If the measured value is greater than 3755, set the sensor value to 0 to avoid negative values
+		int16_t ses_val1 = ((3755 - p_data[0]) < 0) ? 0 : 3755 - p_data[0]; 
 		int16_t ses_val2 = ((3755 - p_data[1]) < 0) ? 0 : 3755 - p_data[1];
 		int16_t ses_val3 = ((3755 - p_data[2]) < 0) ? 0 : 3755 - p_data[2];
 
+		// Store the sensor values and shoe side ID in the bulk data structure
 		new_values_bulk.side = SIDE;
 		new_values_bulk.data[in_packet_counter].sens_val[0] = (uint16_t)ses_val1;
 		new_values_bulk.data[in_packet_counter].sens_val[1] = (uint16_t)ses_val2;
 		new_values_bulk.data[in_packet_counter].sens_val[2] = (uint16_t)ses_val3;
 
-
-		// Read the accelerometer data from the sensor
-		nrfx_twim_xfer(&i2c_inst, &i2c_data_desc, 0);
-
+		// Start reading the accelerometer data from the sensor
+		err = nrfx_twim_xfer(&i2c_inst, &i2c_data_desc, 0);
+		if (err) {
+			LOG_ERR("Failed to start I2C transfer: %d", err);
+		}
 
 		// Calculates and pushes the battery percentage to BAS if measurement is active
 		if (battery_measurement_active) {
 			uint32_t battery_level = 0;
 
 			// Calculate the battery voltage from the ADC reading
-			uint32_t measured_voltage = ((uint32_t)p_data[3] * 5400) >> 12; // Battery voltage: measured value x2
+			// The battery voltage is measured with a voltage divider, so the actual battery voltage is twice the measured voltage
+			// The measured voltage is calculated as: (ADC value / 4096) * 2700mV * 2
 
-			// Find the closest battery level based on the measured voltage
+			uint32_t measured_voltage = ((uint32_t)p_data[3] * 5400) >> 12;
+
+			// Battery level lookup table for voltage to percentage conversion
 			typedef struct {
 				uint16_t battery_voltage;
 				uint16_t battery_percentage;
@@ -684,14 +686,16 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 				{ 3400, 5 }
 			};
 
+			// Find the minimum battery level based on the measured voltage
 			for (int i = 0; i < sizeof(battery_levels); i++) {
 				if (measured_voltage >= battery_levels[i].battery_voltage) {
 					battery_level = battery_levels[i].battery_percentage;
 					break;
 				}
-				else if (measured_voltage < battery_levels[sizeof(battery_levels) - 1].battery_voltage) {
-					battery_level = 0; // If voltage is below the lowest threshold, set battery level to 0%
-				}
+			}
+
+			if (measured_voltage < battery_levels[sizeof(battery_levels) - 1].battery_voltage) {
+				battery_level = 0; // If voltage is below the lowest threshold, set battery level to 0%
 			}
 
 			err = ble_bas_battery_level_update(&ble_bas, conn_handle, battery_level);
@@ -718,21 +722,24 @@ void data_send(void)
 	int16_t acc_data_y = (int16_t)((i2c_acc_data_buffer[3] << 8) | (i2c_acc_data_buffer[2]));
 	int16_t acc_data_z = (int16_t)((i2c_acc_data_buffer[5] << 8) | (i2c_acc_data_buffer[4]));
 
+	// Store the accelerometer values in the bulk data structure
 	new_values_bulk.data[in_packet_counter].accel_values[0] = acc_data_x;
 	new_values_bulk.data[in_packet_counter].accel_values[1] = acc_data_y;
 	new_values_bulk.data[in_packet_counter].accel_values[2] = acc_data_z;
 
+	// Increment the row counter for the bulk data structur
 	in_packet_counter++;
 
-	// Logging new data directly for development - can be turned off later
-	// LOG_INF("Pressure values: %d, %d, %d", new_values.sens_val[0], new_values.sens_val[1], new_values.sens_val[2]);
-	// LOG_INF("Accelerometer values: X=%d, Y=%d, Z=%d", acc_data_x, acc_data_y, acc_data_z);
-
+	// If 10 rows of data are collected, send the bulk data structure via BLE notifications
 	if (in_packet_counter >= 10) {
+
+		// Reset the row counter for the next bulk data structure
 		in_packet_counter = 0;
 
+		// Write the packet number to the bulk data structure
 		new_values_bulk.packet_num = packet_counter;
 
+		// Increment the packet counter for the sent bulk data structure
 		packet_counter++;
 
 		// BLE GATT data structure encapsulating the new measurement values
@@ -759,10 +766,15 @@ void data_send(void)
 			};
 
 			// Get the CCCD value
-			uint32_t err = sd_ble_gatts_value_get(conn_handle, sens_handle.cccd_handle, &val);
+			err = sd_ble_gatts_value_get(conn_handle, sens_handle.cccd_handle, &val);
+			if (err) {
+				LOG_ERR("Checking CCCD for notifications error: %#x", err);
+			}
 
+			// Check if notifications are enabled in the CCCD
 			bool notif_enabled = (err == NRF_SUCCESS) && (cccd[0] & BLE_GATT_HVX_NOTIFICATION);
 
+			// Only send notification if notifications are enabled
 			if (notif_enabled) {
 				uint16_t notif_len = sizeof(new_values_bulk);
 
@@ -779,8 +791,6 @@ void data_send(void)
 				err = sd_ble_gatts_hvx(conn_handle, &new_notif);
 				if (err) {
 					LOG_ERR("GATT notification error: %#x", err);
-					drop_pack++;
-					LOG_INF("Total dropped packets: %d", drop_pack);
 				}
 			}
 		}
@@ -838,14 +848,14 @@ void sample_timer_handler(void *context)
 	}
 }
 
-// Enables battery measurement
+// Enables battery measurement and starts a timer to allow the measurement to settle before reading
 void battery_timer_handler(void *context)
 {
 	int err;
-
 	ARG_UNUSED(context);
-	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
 
+	// Enable battery measurement
+	nrf_gpio_pin_write(VBAT_EN, BAT_READ_EN);
 
 	// Start a single-shot timer to allow the battery measurement to settle before reading
 	err = bm_timer_start(&battery_settle_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
@@ -855,6 +865,7 @@ void battery_timer_handler(void *context)
 
 }
 
+// Sets the battery measurement active flag after the settling time has passed
 void battery_settle_timer_handler(void *context)
 {
 	ARG_UNUSED(context);
@@ -862,6 +873,7 @@ void battery_settle_timer_handler(void *context)
 	battery_measurement_active = 1;
 }
 
+// Turns off the status LED after a timer expires
 void status_led_off(void *context)
 {
 	ARG_UNUSED(context);
@@ -873,7 +885,7 @@ void status_led_off(void *context)
 
 /* ======= User functions ======= */
 
-
+// Turns on the status LED
 void status_led_on(void)
 {
 	nrf_gpio_pin_write(USER_LED, BOARD_LED_ACTIVE_STATE);
@@ -889,8 +901,11 @@ int main(void)
 	uint32_t nrf_err;
 
 
-	/* === Initializations === */
+	/* ===== Initializations ===== */
 
+	LOG_INF("Starting Sports tracking Device application.");
+
+	// Initialize the status LED pin and turn it on to indicate that the application has started
 	led_init();
 	status_led_on();
 
@@ -898,26 +913,19 @@ int main(void)
 	rf_init();
 
 
-	// ==== Initialize I2C ====
+	/* == I2C Initializations == */
 
 	// Start the TWIM instance
 	err = twim_start();
-
 	if (err) {
 		LOG_ERR("Failed to start TWIM: %d", err);
 	}
-	else {
-		LOG_INF("TWIM started successfully.");
+	
+	// Flush the log buffer to ensure that all log messages are printed before proceeding
+	while (LOG_PROCESS()) {
 	}
 
-	// Wait for the TWIM instance to start
-	while (LOG_PROCESS()) {
-		}
-
-	LOG_INF("Wake up the sensor and check if it is responding correctly.");
-
 	err = lisdux_wake();
-
 	if (err == -2) {
 		LOG_ERR("Timeout while waiting for the sensor to wake up.");
 	}
@@ -928,23 +936,24 @@ int main(void)
 		LOG_INF("Sensor woke up successfully, answering correctly.");
 	}
 	
+	// Flush the log buffer to ensure that all log messages are printed before proceeding
 	while (LOG_PROCESS()) {
-		}
+	}
 
 	err = lisdux_config();
-
 	if (err == -2) {
 		LOG_ERR("Timeout while waiting for the sensor to configure.");
 	}
 	else if (err) {
 		LOG_ERR("Failed to configure the sensor: %d", err);
 	}
-	else {
-		LOG_INF("Sensor configured successfully.");
+
+	// Flush the log buffer to ensure that all log messages are printed before proceeding
+	while (LOG_PROCESS()) {
 	}
 
-	// ============
 
+	/* == BLE Initializations == */
 
 	// BLE advertisement config
 	struct ble_adv_config ble_adv_cfg = {
@@ -969,28 +978,19 @@ int main(void)
 		.sec_mode = BLE_BAS_CONFIG_SEC_MODE_DEFAULT,
 	};
 
-	LOG_INF("BLE app started");
-
 	// Enabling softdevice
 	err = nrf_sdh_enable_request();
 	if (err) {
 		LOG_ERR("Failed to enable SoftDevice, err %d", err);
 	}
 
-	LOG_INF("SoftDevice enabled");
-
 	// Enabling bluetooth
 	err = nrf_sdh_ble_enable(CONFIG_NRF_SDH_BLE_CONN_TAG);
 	if (err) {
 		LOG_ERR("Failed to enable BLE, err %d", err);
 	}
-
-	LOG_INF("Bluetooth enabled");
-
-	// Initialize ADC
-	nrf_err = adc_init();
-	if (nrf_err) {
-		LOG_ERR("Failed to initialize ADC: %#x", nrf_err);
+	else {
+		LOG_INF("BLE enabled");
 	}
 
 	// Initialize custom GATT service and characteristic
@@ -1011,9 +1011,18 @@ int main(void)
 		LOG_ERR("Failed to initialize battery service, nrf_error %#x", nrf_err);
 	}
 
-	LOG_INF("Services initialized");
 
-	// Initialize and start advertisement
+	/* == ADC Initializations == */
+
+	// Initialize ADC
+	nrf_err = adc_init();
+	if (nrf_err) {
+		LOG_ERR("Failed to initialize ADC: %#x", nrf_err);
+	}
+
+	
+	/* == Start BLE advertising == */
+
 	nrf_err = ble_adv_init(&ble_adv, &ble_adv_cfg);
 	if (nrf_err) {
 		LOG_ERR("Failed to initialize BLE advertising, nrf_error %#x", nrf_err);
@@ -1026,7 +1035,9 @@ int main(void)
 
 	LOG_INF("Advertising as %s", CONFIG_BLE_ADV_NAME);
 
-	// Initialize and start timer
+
+	/* == Initialize timers == */
+
 	err = bm_timer_init(&sample_timer, BM_TIMER_MODE_REPEATED, sample_timer_handler);
     if (err) {
         LOG_ERR("Timer init failed: %d", err);
@@ -1051,6 +1062,9 @@ int main(void)
 		return err;
 	}
 
+
+	/* == Start timers == */
+
 	// Fast timer for ADC measurement triggering
     err = bm_timer_start(&sample_timer, BM_TIMER_MS_TO_TICKS(10), NULL);
     if (err) {
@@ -1071,11 +1085,12 @@ int main(void)
         return err;
     }
 
-	// Initialize battery measurement with normally on state
+
+	// Initialize battery measurement and start the first battery measurement after boot
 	battery_meas_init();
 
 
-	/* === Main cycle (mostly sleep state, wakes up only for events) === */
+	/* ===== Main cycle (mostly sleep state, wakes up only for events) ===== */
 
 	while (true) {
 		while (LOG_PROCESS()) {
