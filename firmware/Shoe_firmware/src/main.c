@@ -555,12 +555,6 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 		new_values_bulk.data[row_counter].sens_val[1] = (uint16_t)ses_val2;
 		new_values_bulk.data[row_counter].sens_val[2] = (uint16_t)ses_val3;
 
-		// Start reading the accelerometer data from the sensor
-		err = nrfx_twim_xfer(&i2c_inst, &i2c_data_desc, 0);
-		if (err) {
-			LOG_ERR("Failed to start I2C transfer: %d", err);
-		}
-
 		// Calculates and pushes the battery percentage to BAS if measurement is active
 		if (battery_measurement_active) {
 			uint32_t battery_level = 0;
@@ -620,6 +614,12 @@ void data_update(nrfx_saadc_evt_t const *p_event)
 			// Disable battery measurement
 			nrf_gpio_pin_write(VBAT_EN, BAT_READ_DIS);
 			battery_measurement_active = 0;
+		}
+
+		// Start reading the accelerometer data from the sensor
+		err = nrfx_twim_xfer(&i2c_inst, &i2c_data_desc, 0);
+		if (err) {
+			LOG_ERR("Failed to start I2C transfer: %d", err);
 		}
     }
 }
@@ -793,7 +793,7 @@ uint32_t adc_init(void)
 	uint32_t channel_mask = (1UL << 0) | (1UL << 1) | (1UL << 2) | (1UL << 3);
 
 	// Activating simple mode in non-blocking manner (this requires the handler function)
-	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_16X, data_update); // 12bit resolution, 16x oversampling
+	err = nrfx_saadc_simple_mode_set(channel_mask, NRF_SAADC_RESOLUTION_12BIT, NRF_SAADC_OVERSAMPLE_4X, data_update); // 12bit resolution, 4x oversampling
     if (err) {
         return err;
     }
@@ -1087,6 +1087,9 @@ int main(void)
         return err;
     }
 
+	// Initialize battery measurement and start the first battery measurement after boot
+	battery_meas_init();
+
 	// Slow timer for enabling battery measurement
 	// 60 second measurement interval
 	err = bm_timer_start(&battery_timer, BM_TIMER_MS_TO_TICKS(60000), NULL);
@@ -1102,9 +1105,6 @@ int main(void)
         return err;
     }
 
-
-	// Initialize battery measurement and start the first battery measurement after boot
-	battery_meas_init();
 
 
 	/* ===== Main cycle (mostly sleep state, wakes up only for events) ===== */
