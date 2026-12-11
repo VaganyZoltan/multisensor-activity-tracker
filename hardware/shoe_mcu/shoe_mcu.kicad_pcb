@@ -790,7 +790,7 @@
 			(uuid "9167f8b2-309e-4799-9a2b-3cfe307a651b")
 		)
 		(embedded_fonts no)
-		(model "C:/Users/User/Documents/KiCad/10.0/3dmodels/Seeed Studio XIAO nRF54L15 Sense.step"
+		(model "${KIPRJMOD}/3d_models/Seeed Studio XIAO nRF54L15 Sense.step"
 			(offset
 				(xyz 1.5 0 0)
 			)
@@ -1536,15 +1536,15 @@
 			(uuid "4cd25578-7bcb-4b0f-91d2-60c3cbe08fca")
 		)
 		(embedded_fonts no)
-		(model "C:/Users/User/Documents/KiCad/10.0/3dmodels/SWS005-015R12SSA.stp"
+		(model "${KIPRJMOD}/3d_models/SWS005-015R12SSA.stp"
 			(offset
-				(xyz 6.599999806 0 0)
+				(xyz 6.6 0 0)
 			)
 			(scale
 				(xyz 1 1 1)
 			)
 			(rotate
-				(xyz -90 0 0)
+				(xyz -90 -0 -0)
 			)
 		)
 	)
@@ -2558,7 +2558,7 @@
 			(uuid "fcbcd55c-4a86-4e03-aa79-2bdfdab6e1ba")
 		)
 		(embedded_fonts no)
-		(model "C:/Users/User/Documents/KiCad/10.0/3dmodels/LGA12_LIS2DU_STM.STEP"
+		(model "${KIPRJMOD}/3d_models/LGA12_LIS2DU_STM.STEP"
 			(offset
 				(xyz 0 0 0)
 			)

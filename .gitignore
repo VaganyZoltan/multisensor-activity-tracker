@@ -2,6 +2,10 @@
 build*/
 save_files/
 
+# --- Android release builds ---
+# Published as GitHub Releases, not committed
+/release/
+
 # --- KiCad szűrők ---
 *.kicad_prl
 *.bak
